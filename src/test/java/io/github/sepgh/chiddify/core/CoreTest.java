@@ -37,6 +37,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Runs the real core. Its "servers" are a second core on this machine. */
 class CoreTest {
+    /** The one site the far server lets through. The core's delay test needs a real https site. */
+    static final String TEST_SITE = "www.gstatic.com";
+
     @TempDir Path home;
     Path binary;
     Paths paths;
@@ -63,9 +66,19 @@ class CoreTest {
         Path config = home.resolve("far.json");
         Files.writeString(config, Json.write(Json.object("log", Json.object("level", "error"), "inbounds",
                 List.of(Json.object("type", "socks", "listen", "127.0.0.1", "listen_port", (long) port)), "outbounds",
-                List.of(Json.object("type", "direct", "tag", "d")))));
+                List.of(Json.object("type", "direct", "tag", "d")), "route", Json.object("rules",
+                List.of(Json.object("ip_cidr", List.of("127.0.0.0/8"), "outbound", "d"),
+                        Json.object("domain", List.of(TEST_SITE), "outbound", "d"), Json.object("action", "reject"))))));
         far = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        for (int i = 0; ; i++) {
+            try (java.net.Socket up = new java.net.Socket(InetAddress.getLoopbackAddress(), port)) {
+                break;
+            } catch (java.io.IOException e) {
+                assertTrue(i < 100 && far.isAlive(), "the far server did not start");
+                Thread.sleep(50);
+            }
+        }
         Input.Entries links = (Input.Entries) InputReader.read("socks://127.0.0.1:" + port + "#works\nsocks://127.0.0.1:"
                 + freePort() + "#dead");
         List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(links, "p", false).servers();
@@ -103,7 +116,7 @@ class CoreTest {
     }
 
     @Test
-    void startsSwitchesAndStops() {
+    void startsSwitchesAndStops() throws Exception {
         assumeSystemd();
         assertTrue(service.running().isEmpty());
         try {
@@ -117,6 +130,12 @@ class CoreTest {
                 api.mode("rule");
                 api.speed();
                 assertEquals(0, api.totals().connections());
+                // The far server is not used in direct mode, and names still work.
+                api.mode("direct");
+                api.select(id("dead"));
+                for (String host : List.of("localhost", "127.0.0.1")) {
+                    assertEquals(204, throughProxy("http://" + host + ":" + web.getAddress().getPort() + "/"));
+                }
             }
             // A new start follows the saved choice, not what the core remembers.
             service.stop();
@@ -132,6 +151,45 @@ class CoreTest {
         service.stop();
     }
 
+    int throughProxy(String url) throws Exception {
+        // Without a proxy for localhost, HttpClient would go there by itself.
+        try (java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(), settings.port())) {
+            socket.setSoTimeout(5000);
+            socket.getOutputStream().write(("GET " + url + " HTTP/1.1\r\nHost: " + java.net.URI.create(url).getAuthority()
+                    + "\r\nConnection: close\r\n\r\n").getBytes());
+            String answer = new String(socket.getInputStream().readAllBytes());
+            return Integer.parseInt(answer.split(" ")[1]);
+        }
+    }
+
+    /** The core asks public sites where an outbound comes out. For the direct one that would tell them who the user is. */
+    @Test
+    void theCoreNeverLooksUpTheUsersOwnAddress() throws Exception {
+        for (String host : List.of("127.0.0.1", "localhost")) {
+            Settings loud = new Settings(settings.port(), false, "1.1.1.1", "system",
+                    "http://" + host + ":" + web.getAddress().getPort() + "/", "debug");
+            Path config = home.resolve("loud.json");
+            Path log = home.resolve("loud.log");
+            Files.writeString(config, Json.write(CoreConfig.build(state, loud, Endpoint.create(), null)));
+            Process core = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
+                    .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            try {
+                String text = "";
+                // By address the test works and lookups follow; by name the test itself fails.
+                String end = host.equals("localhost") ? "MONITORING result direct: failed" : "MONITORING IP of direct: unknown";
+                for (int i = 0; i < 150 && !text.contains(end); i++) {
+                    Thread.sleep(100);
+                    text = Files.readString(log);
+                }
+                assertTrue(text.contains(end), text);
+                assertTrue(text.lines().filter(l -> l.contains("Failed try") && !l.contains("socks5"))
+                        .allMatch(l -> l.contains("NXDOMAIN")), text);
+            } finally {
+                core.destroyForcibly().waitFor();
+            }
+        }
+    }
+
     @Test
     void aBusyPortIsExplained() throws Exception {
         assumeSystemd();
@@ -144,6 +202,12 @@ class CoreTest {
 
     @Test
     void testsWithoutAConnection() throws Exception {
+        try (java.net.Socket online = new java.net.Socket()) {
+            online.connect(new InetSocketAddress(TEST_SITE, 443), 5000);
+        } catch (java.io.IOException e) {
+            assumeTrue(false, "this test needs the internet");
+        }
+        Settings settings = Settings.DEFAULT;
         Map<String, OptionalLong> results = new ConcurrentHashMap<>();
         new Tester(binary, paths).test(state.active(), state, settings, Optional.empty(), (s, d) -> results.put(s.name(), d));
         assertTrue(results.get("works").isPresent());

@@ -340,6 +340,13 @@ the proxy's exit address, not the user's own. From the source, they are also ask
 about the server's address. There is no off switch, and the `ipinfo_url` option
 only adds a site before the others [measured].
 
+The core does the same for the `direct` outbound, without the proxy, which would
+show those sites the user's own address [measured]. chiddify prevents that: the
+`direct` outbound gets a resolver that knows no names, and a rule resolves names
+before user traffic reaches it. **Every rule that sends traffic to `direct` must
+have a `resolve` action before it, unless it only matches addresses.** A test
+watches the core's log for this.
+
 Decided: use the official core, say this plainly in the README, and ask the
 hiddify-core project for an off switch. [owner] The alternative was our own core
 without the lookups. It would make every core update our work and lose configs

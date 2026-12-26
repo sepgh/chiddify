@@ -33,7 +33,10 @@ public final class CoreConfig {
         outbounds.add(Json.object("type", "selector", "tag", SELECT, "outbounds", selectable, "default", state.selected(),
                 "interrupt_exist_connections", true));
         outbounds.add(Json.object("type", "urltest", "tag", State.AUTO, "outbounds", choices, "url", settings.testUrl()));
-        outbounds.add(Json.object("type", "direct", "tag", "direct"));
+        // The core tests every outbound, this one too, and after a test that worked it asks public sites for the
+        // address it has there. Here that would be the user's own. So this outbound cannot find any site by name:
+        // the core's requests fail, and the rules resolve names before traffic gets here.
+        outbounds.add(Json.object("type", "direct", "tag", "direct", "domain_resolver", "no-names"));
         List<Object> endpoints = new ArrayList<>();
         for (Server server : servers) {
             Map<String, Object> outbound = Json.object("tag", server.id());
@@ -54,12 +57,14 @@ public final class CoreConfig {
                 ? Json.object("type", "local", "tag", "direct-dns")
                 : Json.object("type", "udp", "tag", "direct-dns", "server", settings.directDns());
         Map<String, Object> dns = Json.object("servers", List.of(direct,
-                Json.object("type", "tcp", "tag", "remote-dns", "server", settings.remoteDns(), "detour", SELECT)),
+                Json.object("type", "tcp", "tag", "remote-dns", "server", settings.remoteDns(), "detour", SELECT),
+                Json.object("type", "hosts", "tag", "no-names", "path", List.of("/dev/null"))),
                 "rules", List.of(Json.object("clash_mode", "Direct", "server", "direct-dns")),
                 "final", "remote-dns");
         List<Object> rules = List.of(
                 Json.object("action", "sniff"),
                 Json.object("protocol", "dns", "action", "hijack-dns"),
+                Json.object("clash_mode", "Direct", "action", "resolve", "server", "direct-dns"),
                 Json.object("clash_mode", "Direct", "outbound", "direct"),
                 Json.object("clash_mode", "Global", "outbound", SELECT),
                 Json.object("ip_is_private", true, "outbound", "direct"));

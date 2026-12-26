@@ -47,7 +47,7 @@ Run `chiddify restart` after a change.
     remote_dns = 1.1.1.1
     # Name server for everything else: an address, or "system"
     direct_dns = system
-    # What delay tests download
-    test_url = http://www.gstatic.com/generate_204
+    # What delay tests download. It must start with https://
+    test_url = https://www.gstatic.com/generate_204
     # debug, info, warn or error
     log_level = warn

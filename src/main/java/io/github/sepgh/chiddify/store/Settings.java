@@ -12,7 +12,7 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
     private static final List<String> LEVELS = List.of("debug", "info", "warn", "error");
 
     public static final Settings DEFAULT =
-            new Settings(2080, false, "1.1.1.1", "system", "http://www.gstatic.com/generate_204", "warn");
+            new Settings(2080, false, "1.1.1.1", "system", "https://www.gstatic.com/generate_204", "warn");
 
     public static Settings read(Path file) {
         Settings settings = DEFAULT;
@@ -86,10 +86,11 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
         throw new IllegalArgumentException("expected an IP address");
     }
 
+    /** The core quietly tests with an address of its own when this one is not https. */
     private static String web(String value) {
         URI uri = URI.create(value);
-        if (uri.getHost() == null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))) {
-            throw new IllegalArgumentException("expected an http or https address");
+        if (uri.getHost() == null || !"https".equals(uri.getScheme())) {
+            throw new IllegalArgumentException("test_url must start with https://");
         }
         return value;
     }

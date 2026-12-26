@@ -89,12 +89,12 @@ class StoreTest {
     @Test
     void settings() throws Exception {
         assertEquals(Settings.DEFAULT, Settings.read(paths.settingsFile()));
-        SafeFiles.write(paths.settingsFile(), "# mine\nport = 3000\n\nallow_lan=yes\ntest_url = http://a.test/x?y=z\n");
+        SafeFiles.write(paths.settingsFile(), "# mine\nport = 3000\n\nallow_lan=yes\ntest_url = https://a.test/x?y=z\n");
         Settings s = Settings.read(paths.settingsFile());
         assertEquals(3000, s.port());
         assertTrue(s.allowLan());
-        assertEquals("http://a.test/x?y=z", s.testUrl());
-        for (String bad : List.of("port = 80", "prot = 3000", "port", "allow_lan = maybe", "remote_dns = x", "test_url = file:///x")) {
+        assertEquals("https://a.test/x?y=z", s.testUrl());
+        for (String bad : List.of("port = 80", "prot = 3000", "port", "allow_lan = maybe", "remote_dns = x", "test_url = file:///x", "test_url = http://a.test/")) {
             SafeFiles.write(paths.settingsFile(), "\n" + bad + "\n");
             Failure failure = assertThrows(Failure.class, () -> Settings.read(paths.settingsFile()), bad);
             assertTrue(failure.getMessage().contains("line 2"), failure.getMessage());

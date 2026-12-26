@@ -32,8 +32,10 @@ for now you build it yourself: see [Building](docs/building.md).
 
 chiddify sends no telemetry.
 
-hiddify-core looks up where your servers are, at public sites such as ipapi.co,
-ip-api.com, ipinfo.io and ipwho.is. It does this whenever a delay test succeeds,
-which includes every connection and `chiddify test`. The requests go through the
-proxy, so these sites see your server's address and not your own. The core has no
-switch to turn this off.
+hiddify-core looks up in which country your servers are. When a server passes a
+delay test, which happens at every connection and in `chiddify test`, the core asks
+public sites such as ipapi.co, ip-api.com, ipinfo.io, ipwho.is and cloudflare.com.
+It asks them through that server. The sites see the server's address, and the core
+may also ask them about the address you connect to, if that is a different one. They
+do not see yours: chiddify sets the core up so that it cannot ask them without a
+server. The core has no switch to turn the lookups off.

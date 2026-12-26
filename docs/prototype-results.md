@@ -28,7 +28,11 @@ test address with its own name, which proves which one carried the traffic.
   send local network traffic into the tunnel too. SSH to the machine stopped, and
   only its console could recover it. Without the exclusion, SSH kept working.
 - **The core looks up server locations by itself.** Nine lookups were logged in a
-  run of about 30 seconds. No option turns them off.
+  run of about 30 seconds. No option turns them off. Found later: it also does
+  this for the `direct` outbound, where the sites would see the user's own address.
+  The design describes how chiddify prevents that.
+- **The delay test in the core's API ignores `http://` addresses** and uses
+  `https://www.gstatic.com/generate_204` instead.
 - **New Xray servers refuse private addresses by default.** This only matters for
   test servers like ours.
 
