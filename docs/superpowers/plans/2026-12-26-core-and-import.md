@@ -48,11 +48,11 @@ Produces: `Json.parse(String) -> Object` (LinkedHashMap, ArrayList, String, Long
 Double, Boolean, null), `Json.write(Object)`, `Json.pretty(Object)`;
 `Paths.of(Map<String,String> env)`; `SafeFiles.write(Path, String)`.
 
-- [ ] Tests: round trip with escapes, unicode, nesting and numbers; malformed and
+- [x] Tests: round trip with escapes, unicode, nesting and numbers; malformed and
   too deeply nested text throws `JsonException`; XDG variables respected and
   relative ones ignored; written file is 0600 in a 0700 directory and replaces
   the old one whole.
-- [ ] Implement, run `mvn test`, commit.
+- [x] Implement, run `mvn test`, commit.
 
 ### Task 2: model, store and settings
 
@@ -63,9 +63,9 @@ agent, interval, enabled, servers, rejected, usage, last result; `State` with
 profiles, selected id (or `auto`) and mode; `StateStore.update(UnaryOperator)` under
 the lock; `Settings` read from `settings.conf` as `name = value`.
 
-- [ ] Tests: state survives a round trip; a file with a newer format number is
+- [x] Tests: state survives a round trip; a file with a newer format number is
   refused, not overwritten; unknown setting or bad value names the line.
-- [ ] Implement, test, commit.
+- [x] Implement, test, commit.
 
 ### Task 3: reading input
 
@@ -81,11 +81,11 @@ so that it holds no credentials.
   every result maps back to its line. Real names are put back after.
 - A batch that fails is split in half until the bad link is alone.
 - Server id: hash of the profile id and the full outbound without its tag.
-- [ ] Tests: every row of the design's input table that needs no network; one bad
+- [x] Tests: every row of the design's input table that needs no network; one bad
   link among many; `foo://x` and `vless://bad` reported; near-identical servers both
   kept; exact duplicates merged; provider notices on `0.0.0.0` or port 1 rejected
   for subscriptions.
-- [ ] Implement, test against the real core, commit.
+- [x] Implement, test against the real core, commit.
 
 ### Task 4: subscriptions
 
@@ -94,12 +94,12 @@ Files: `sub/SubscriptionInfo`, `sub/Fetcher`, `sub/Updater`.
 Produces: `Fetcher.fetch(url, userAgent, via) -> Reply(body, headers)`;
 `Updater.merge(Profile old, ImportResult, info) -> Profile`.
 
-- [ ] Tests with a local HTTP server: headers and `#key: value` lines, base64 titles,
+- [x] Tests with a local HTTP server: headers and `#key: value` lines, base64 titles,
   malformed values ignored; retry as Happ, mihomo and v2rayNG when fewer than three
   servers; own user agent never replaced; failure and empty replies keep the old
   servers; selection and favourites follow a server whose path or name changed;
   size limit and redirect to a non-HTTP address refused.
-- [ ] Implement, test, commit.
+- [x] Implement, test, commit.
 
 ### Task 5: running the core
 
@@ -109,10 +109,10 @@ Produces: `CoreConfig.build(State, Settings, Endpoint)`; `CoreApi.select/mode/de
 traffic`; `CoreService.start/stop/status` with `systemd-run --user`; `Tester`, which
 uses the running core or a temporary one without a proxy port.
 
-- [ ] Tests: the config passes the real core's own check; references between
+- [x] Tests: the config passes the real core's own check; references between
   outbounds are kept; an occupied port gives a clear error; a temporary core is gone
   after a test, also when the test fails.
-- [ ] Implement, test, commit.
+- [x] Implement, test, commit.
 
 ### Task 6: commands
 
@@ -120,16 +120,16 @@ Files: `cli/Main`, `cli/Commands`, `cli/Out`.
 
 `up down restart status use mode list test add sub logs env doctor`, as in the design.
 
-- [ ] Tests: usage errors give 2, `status` while disconnected gives 3, `--json` is
+- [x] Tests: usage errors give 2, `status` while disconnected gives 3, `--json` is
   valid JSON, control characters in names are removed, an ambiguous name lists the
   candidates.
-- [ ] Implement, test, commit.
+- [x] Implement, test, commit.
 
 ### Task 7: native build and proof
 
 Files: `scripts/build.sh`, `scripts/fetch-core.sh`, `tests/e2e/`, `docs/`, README.
 
-- [ ] Build the native binary in a Debian 13 container.
-- [ ] In the cui-linux VM, against local VLESS servers: add a subscription, connect,
+- [x] Build the native binary in a Debian 13 container.
+- [x] In the cui-linux VM, against local VLESS servers: add a subscription, connect,
   switch, test, update, disconnect. Check memory, piped output and leftovers.
-- [ ] Usage pages for what now exists, and the privacy note in the README. Commit.
+- [x] Usage pages for what now exists, and the privacy note in the README. Commit.

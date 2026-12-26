@@ -3,6 +3,7 @@ package io.github.sepgh.chiddify.importer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.sepgh.chiddify.RealCore;
@@ -220,5 +221,27 @@ class ImporterTest {
         assertEquals(1, result.usable());
         assertTrue(result.servers().getFirst().endpoint());
         assertEquals("192.0.2.5", result.servers().getFirst().host());
+    }
+
+    @Test
+    void aChainWithoutItsLastServerIsLeftOut() {
+        ImportResult result = read("""
+                {"outbounds":[
+                {"type":"socks","tag":"a","server":"192.0.2.1","server_port":1080,"detour":"b"},
+                {"type":"socks","tag":"b","server":"192.0.2.2","server_port":1080,"detour":"c"},
+                {"type":"shadowsocks","tag":"c","server":"192.0.2.3","server_port":8388,"method":"nope","password":"p"},
+                {"type":"socks","tag":"d","server":"192.0.2.4","server_port":1080}]}""");
+        assertEquals(List.of("d"), names(result));
+        assertEquals(3, result.rejected().size());
+    }
+
+    @Test
+    void largeListsAreQuick() {
+        StringBuilder links = new StringBuilder();
+        for (int i = 0; i < 5000; i++) {
+            links.append(vless("security=tls&sni=a.test&type=ws&path=%2F" + i, "Server%20" + i)).append('\n');
+        }
+        ImportResult result = assertTimeout(java.time.Duration.ofSeconds(10), () -> read(links.toString()));
+        assertEquals(5000, result.usable());
     }
 }

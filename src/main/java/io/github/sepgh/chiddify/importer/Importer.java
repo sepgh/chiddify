@@ -17,9 +17,12 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Turns entries into servers with the core's help, and explains every entry that was left out.
@@ -159,6 +162,8 @@ public final class Importer {
         Map<String, String> invalid = run.found.isEmpty() ? Map.of()
                 : parser.invalid(tagged(run, false), tagged(run, true));
 
+        Set<Object> detours = run.found.values().stream().map(f -> f.outbound().get("detour")).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         Map<String, Server> servers = new LinkedHashMap<>();
         boolean[] seen = new boolean[run.entries.size()];
         for (Found f : run.found.values()) {
@@ -169,7 +174,7 @@ public final class Importer {
             if (entry >= 0) {
                 seen[entry] = true;
             }
-            boolean helper = entry < 0 && run.found.values().stream().anyMatch(o -> f.tag().equals(o.outbound().get("detour")));
+            boolean helper = entry < 0 && detours.contains(f.tag());
             Server server = server(f, name, owner, run.found, helper);
             String problem = invalid.get(f.tag());
             if (problem != null && entry >= 0) {
@@ -191,12 +196,16 @@ public final class Importer {
         }
         List<Rejected> rejected = new ArrayList<>();
         run.reasons.forEach((i, why) -> rejected.add(new Rejected(run.entries.get(i).label(), why)));
-        // A server cannot work through one that was left out.
-        List<Server> kept = servers.values().stream()
-                .filter(s -> s.detour() == null || servers.containsKey(s.detour())).toList();
-        servers.values().stream().filter(s -> !kept.contains(s)).forEach(s -> rejected
-                .add(new Rejected(s.type() + " \"" + s.name() + "\"", "it connects through a server that was left out")));
-        return new ImportResult(kept, List.copyOf(rejected));
+        // A server cannot work through one that was left out, nor through one that is left out for this reason.
+        List<Server> cut;
+        do {
+            cut = servers.values().stream().filter(s -> s.detour() != null && !servers.containsKey(s.detour())).toList();
+            for (Server s : cut) {
+                servers.remove(s.id());
+                rejected.add(new Rejected(s.type() + " \"" + s.name() + "\"", "it connects through a server that was left out"));
+            }
+        } while (!cut.isEmpty());
+        return new ImportResult(List.copyOf(servers.values()), List.copyOf(rejected));
     }
 
     private static List<Object> tagged(Run run, boolean endpoints) {

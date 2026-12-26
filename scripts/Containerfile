@@ -1,0 +1,15 @@
+# The build environment: Debian 13, so that the program fits Debian 13's libraries.
+FROM docker.io/library/debian:13-slim
+
+ARG GRAALVM_URL=https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
+ARG GRAALVM_SHA256=d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0
+
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev maven zlib1g-dev \
+	&& rm -rf /var/lib/apt/lists/*
+RUN curl --fail --silent --show-error --location --output /tmp/graalvm.tar.gz "$GRAALVM_URL" \
+	&& echo "$GRAALVM_SHA256  /tmp/graalvm.tar.gz" | sha256sum --check --quiet \
+	&& mkdir /opt/graalvm \
+	&& tar -xzf /tmp/graalvm.tar.gz -C /opt/graalvm --strip-components=1 \
+	&& rm /tmp/graalvm.tar.gz
+ENV JAVA_HOME=/opt/graalvm PATH=/opt/graalvm/bin:/usr/local/bin:/usr/bin:/bin
