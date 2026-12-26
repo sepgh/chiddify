@@ -17,6 +17,18 @@ GitHub builds releases. A person starts one and publishes it.
 
 Running the workflow again replaces the draft of the same version.
 
+## The core
+
+Every version of chiddify belongs to one version of hiddify-core. The package contains it, and
+chiddify never downloads a core or uses another one that is installed. The version and its
+checksums are in `src/main/resources/chiddify.properties`. The build stops when the files
+differ, the tests run with exactly these files, and `chiddify --version` and
+`chiddify doctor` report them.
+
+To move to another core, change those four lines, raise chiddify's version, and make a
+release. Read the core's changes first: new server types stay refused until someone adds them
+to `importer/Guard.java`, and the tests watch how the core looks up addresses.
+
 ## How users can check a package
 
 GitHub signs a statement that this repository's workflow built the file:

@@ -1,6 +1,7 @@
 package io.github.sepgh.chiddify.core;
 
 import io.github.sepgh.chiddify.Failure;
+import io.github.sepgh.chiddify.Version;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -23,11 +24,7 @@ public final class CoreBinary {
         if (Files.isExecutable(INSTALLED)) {
             return INSTALLED;
         }
-        for (String directory : env.getOrDefault("PATH", "").split(":")) {
-            if (directory.startsWith("/") && Files.isExecutable(Path.of(directory, "hiddify-core"))) {
-                return Path.of(directory, "hiddify-core");
-            }
-        }
-        throw new Failure("hiddify-core was not found; reinstall chiddify, or set CHIDDIFY_CORE to its path");
+        throw new Failure("hiddify-core " + Version.CORE + " belongs in " + INSTALLED
+                + " and is missing; reinstall chiddify");
     }
 }

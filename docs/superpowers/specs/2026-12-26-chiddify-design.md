@@ -406,6 +406,8 @@ built in as well, so the first can be replaced.
 - Stored files carry a format number. They are copied before a migration, and a
   rollback restores that copy.
 - Any failure leaves the installed version untouched and says what went wrong.
+- Every chiddify version pins one hiddify-core by checksum and carries it in the package. The
+  app never downloads a core and never uses one from `PATH`. [owner]
 - Core updates arrive only inside a chiddify release, after our tests have passed.
 
 ```

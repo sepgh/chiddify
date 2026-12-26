@@ -2,6 +2,7 @@ package io.github.sepgh.chiddify.cli;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.Text;
+import io.github.sepgh.chiddify.Version;
 import io.github.sepgh.chiddify.core.CoreApi;
 import io.github.sepgh.chiddify.core.CoreBinary;
 import io.github.sepgh.chiddify.core.CoreService;
@@ -31,6 +32,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -698,19 +701,22 @@ final class Commands {
         }
     }
 
+    /** Only the core that this chiddify was tested with is fine. */
     private static String coreVersion(Path binary) {
-        try {
-            Process process = new ProcessBuilder(binary.toString(), "version").redirectErrorStream(true).start();
-            String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (process.waitFor() != 0) {
-                throw new Failure(binary + " does not work: " + Text.name(text));
+        try (InputStream in = Files.newInputStream(binary)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] part = new byte[1 << 16];
+            for (int n; (n = in.read(part)) >= 0;) {
+                digest.update(part, 0, n);
             }
-            return text.lines().findFirst().map(Text::name).orElse("") + " in " + binary.getParent();
+            if (!HexFormat.of().formatHex(digest.digest()).equals(Version.CORE_SHA256)) {
+                throw new Failure(binary + " is not the hiddify-core " + Version.CORE + " that this chiddify was tested with");
+            }
+            return "hiddify-core " + Version.CORE + " in " + binary.getParent();
         } catch (IOException e) {
-            throw new Failure("cannot run " + binary + ": " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new Failure("interrupted");
+            throw new Failure("cannot read " + binary + ": " + e.getMessage());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 }

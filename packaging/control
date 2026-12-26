@@ -12,4 +12,5 @@ Description: Hiddify for CUI
  subscriptions that other apps use, and keeps the connection running in
  the background.
  .
- This package includes hiddify-core.
+ This package includes hiddify-core @CORE@, the version it was tested with.
+ It never downloads another one.
