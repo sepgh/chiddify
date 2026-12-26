@@ -171,4 +171,34 @@ class CommandsTest {
         assertEquals("1.0 kB", Out.bytes(1000));
         assertEquals("1.0 MB", Out.bytes(999_999));
     }
+
+    @Test
+    void providersCannotTakeTheNameOfAnotherProfile() throws Exception {
+        assertEquals(0, run("add", link("a", "Mine")));
+        var http = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        http.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("profile-title", exchange.getRequestURI().getPath().substring(1));
+            byte[] body = (link("a", "1") + "\n" + link("b", "2") + "\n" + link("c", "3")).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        http.start();
+        try {
+            String base = "http://127.0.0.1:" + http.getAddress().getPort() + "/";
+            for (String title : List.of("local", "Main", "main", "My%20Servers")) {
+                assertEquals(0, run("add", base + title), err);
+            }
+            assertEquals(0, run("sub", "list", "--json"));
+            List<Object> names = Json.asList(Json.parse(out)).stream().map(p -> Json.asMap(p).get("name")).toList();
+            assertEquals(5, names.stream().map(n -> n.toString().toLowerCase()).distinct().count(), names.toString());
+            assertEquals(0, run("sub", "remove", "main (2)"));
+            assertEquals(0, run("sub", "remove", "local (2)"));
+            assertEquals(0, run("list", "--profile", "My servers"));
+            assertTrue(out.contains("Mine"));
+        } finally {
+            http.stop(0);
+        }
+    }
 }

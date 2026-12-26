@@ -11,6 +11,7 @@ import io.github.sepgh.chiddify.json.JsonException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,8 +26,13 @@ public final class InputReader {
     private static final Set<String> APPS =
             Set.of("hiddify", "clash", "clashmeta", "mihomo", "sing-box", "v2ray", "v2rayn", "v2rayng");
     private static final Pattern CLASH_LIST = Pattern.compile("(?m)^(?:proxies|\"proxies\")\\s*:");
-    private static final Pattern CLASH_NAME =
-            Pattern.compile("(?:^|[\\s{,])[\"']?name[\"']?\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^']|'')*'|[^,}\\r\\n]+)");
+    private static final String QUOTED = "\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^']|'')*'";
+    /** The name in an item of one key on each line; group 1 is the text before the key. */
+    private static final Pattern CLASH_LINE = Pattern.compile("(?m)^([ \\t-]*)[\"']?name[\"']?[ \\t]*:[ \\t]*(?<name>" + QUOTED
+            + "|[^\\r\\n]*?)[ \\t]*(?:[ \\t]#.*)?$");
+    /** The name in an item in braces. */
+    private static final Pattern CLASH_BRACES =
+            Pattern.compile("(?:^|[\\s{,])[\"']?name[\"']?\\s*:\\s*(?<name>" + QUOTED + "|[^,}\\r\\n]+)");
     /** Outbounds that are not servers, in sing-box and in Xray. */
     private static final Set<String> NOT_SERVERS = Set.of("direct", "block", "dns", "selector", "urltest", "freedom",
             "blackhole", "loopback", "bypass", "fallback");
@@ -221,10 +227,15 @@ public final class InputReader {
             return new Entries(Format.XRAY, List.of(xrayEntry(root, 1)));
         }
         List<Entry> entries = new ArrayList<>();
+        Map<String, Map<String, Object>> all = new HashMap<>();
+        for (String key : List.of("outbounds", "endpoints")) {
+            Json.maps(root, key).forEach(o -> all.putIfAbsent(Json.string(o, "tag", ""), o));
+        }
         for (String key : List.of("outbounds", "endpoints")) {
             for (Map<String, Object> outbound : Json.maps(root, key)) {
                 String type = Json.string(outbound, "type", "");
                 if (isServerType(type)) {
+                    withoutGroups(outbound, all);
                     String tag = Json.string(outbound, "tag", "");
                     Map<String, Object> content = Json.object(key, outbound);
                     // The tag as it is, because other entries refer to it.
@@ -239,6 +250,24 @@ public final class InputReader {
             return sip008(root);
         }
         throw new Failure("this JSON holds no servers");
+    }
+
+    /** A server may connect through a group. The group's first choice takes its place, and "direct" is no detour. */
+    private static void withoutGroups(Map<String, Object> outbound, Map<String, Map<String, Object>> all) {
+        for (int i = 0; i < 10; i++) {
+            Map<String, Object> target = all.get(Json.string(outbound, "detour", ""));
+            String type = target == null ? "" : Json.string(target, "type", "");
+            if (type.equals("direct")) {
+                outbound.remove("detour");
+            } else if (type.equals("selector") || type.equals("urltest")) {
+                List<Object> members = Json.asList(target.get("outbounds"));
+                String first = Json.string(target, "default", members == null || members.isEmpty() ? ""
+                        : String.valueOf(members.getFirst()));
+                outbound.put("detour", first.isEmpty() ? "an empty group" : first);
+            } else {
+                return;
+            }
+        }
     }
 
     private static boolean isXray(Map<String, Object> config) {
@@ -313,8 +342,8 @@ public final class InputReader {
         }
         List<Entry> entries = new ArrayList<>();
         for (String one : items) {
-            Matcher matcher = CLASH_NAME.matcher(one);
-            String name = matcher.find() ? unquote(matcher.group(1).strip()) : "";
+            Matcher matcher = clashName(one);
+            String name = matcher == null ? "" : unquote(matcher.group("name").strip());
             entries.add(new Entry("proxy \"" + Text.name(name) + "\"", name, one));
         }
         return new Entries(Format.CLASH, entries);
@@ -322,8 +351,26 @@ public final class InputReader {
 
     /** A Clash item with another name; the core may change or drop a name that it uses itself. */
     static String renameClash(String item, String name) {
-        Matcher matcher = CLASH_NAME.matcher(item);
-        return matcher.find() ? item.substring(0, matcher.start(1)) + name + item.substring(matcher.end(1)) : item;
+        Matcher matcher = clashName(item);
+        return matcher == null ? item : item.substring(0, matcher.start("name")) + name + item.substring(matcher.end("name"));
+    }
+
+    private static Matcher clashName(String item) {
+        String first = item.stripLeading().substring(1).stripLeading();
+        if (first.startsWith("{")) {
+            Matcher matcher = CLASH_BRACES.matcher(item);
+            return matcher.find() ? matcher : null;
+        }
+        // Options inside others can be called "name" too, but they are further to the right.
+        int start = item.length() - first.length();
+        int column = start - item.lastIndexOf('\n', start - 1) - 1;
+        Matcher matcher = CLASH_LINE.matcher(item);
+        while (matcher.find()) {
+            if (matcher.group(1).length() == column) {
+                return matcher;
+            }
+        }
+        return null;
     }
 
     private static String unquote(String s) {

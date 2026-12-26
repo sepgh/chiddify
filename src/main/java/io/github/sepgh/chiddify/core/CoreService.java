@@ -12,14 +12,19 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** The core as a systemd user unit. It belongs to systemd, so it goes on when chiddify ends. */
 public final class CoreService {
@@ -35,8 +40,11 @@ public final class CoreService {
         this.unit = unit + ".service";
     }
 
-    /** @param since when it started, in seconds since 1970 */
-    public record Running(Endpoint endpoint, long since, long pid, int proxyPort) {
+    /**
+     * @param since when it started, in seconds since 1970
+     * @param names the servers it has, by id. The saved ones may be newer.
+     */
+    public record Running(Endpoint endpoint, long since, long pid, int proxyPort, Map<String, String> names) {
         public InetSocketAddress proxy() {
             return new InetSocketAddress(InetAddress.getLoopbackAddress(), proxyPort);
         }
@@ -44,7 +52,48 @@ public final class CoreService {
 
     private record Finished(int exitCode, String output) {}
 
+    /** Starting and stopping, one chiddify at a time. Not to be nested. */
+    public <T> T exclusively(Supplier<T> action) {
+        try {
+            SafeFiles.directory(paths.core());
+            try (FileChannel channel = FileChannel.open(paths.core().resolve("lock"), StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE); FileLock lock = channel.lock()) {
+                return action.get();
+            }
+        } catch (IOException e) {
+            throw new Failure("cannot use " + paths.core() + ": " + e.getMessage());
+        }
+    }
+
+    /** Also true while systemd waits before it starts a crashed core again. */
+    public boolean exists() {
+        String shown = systemctl("show", unit, "-p", "ActiveState").output();
+        return !shown.contains("=inactive") && !shown.contains("=failed");
+    }
+
+    /** The running core. After a crash, this waits for systemd to start it again. */
     public Optional<Running> running() {
+        for (int i = 0; ; i++) {
+            Optional<Running> running = look();
+            if (running.isEmpty() && exists() && i < 60) {
+                sleep(100);
+                continue;
+            }
+            if (running.isEmpty() && i >= 60) {
+                throw new Failure("the core keeps crashing; see: chiddify logs");
+            }
+            if (i > 0 && running.isPresent()) {
+                try (CoreApi api = new CoreApi(running.get().endpoint())) {
+                    for (int j = 0; j < 30 && !api.ready(); j++) {
+                        sleep(100);
+                    }
+                }
+            }
+            return running;
+        }
+    }
+
+    private Optional<Running> look() {
         Finished shown = systemctl("show", unit, "--timestamp=unix", "-p", "ActiveState,ActiveEnterTimestamp,MainPID");
         if (shown.exitCode() != 0) {
             throw new Failure("chiddify needs a systemd user session, and there is none here (" + Text.name(shown.output()) + ")");
@@ -68,7 +117,13 @@ public final class CoreService {
         try {
             Map<String, Object> api = Json.parseObject(Files.readString(apiFile()));
             Endpoint endpoint = new Endpoint((int) Json.number(api, "port", 0), Json.string(api, "secret", ""));
-            return Optional.of(new Running(endpoint, since, pid, (int) Json.number(api, "proxy_port", 0)));
+            Map<String, String> names = new HashMap<>();
+            Map<String, Object> saved = Json.asMap(api.get("names"));
+            if (saved != null) {
+                saved.forEach((id, name) -> names.put(id, String.valueOf(name)));
+            }
+            return Optional.of(new Running(endpoint, since, pid, (int) Json.number(api, "proxy_port", 0),
+                    names));
         } catch (IOException | JsonException e) {
             throw new Failure("the core is running, but its connection details are lost; try: chiddify restart");
         }
@@ -78,10 +133,12 @@ public final class CoreService {
         Endpoint endpoint = Endpoint.create();
         String config = Json.write(CoreConfig.build(state, settings, endpoint, paths.core().resolve("cache.db")));
         requireFree(settings);
+        Map<String, Object> names = Json.object();
+        state.active().forEach(s -> names.put(s.id(), s.name()));
         try {
             SafeFiles.write(configFile(), config);
             SafeFiles.write(apiFile(), Json.write(Json.object("port", (long) endpoint.port(), "secret", endpoint.secret(),
-                    "proxy_port", (long) settings.port())));
+                    "proxy_port", (long) settings.port(), "names", names)));
         } catch (IOException e) {
             throw new Failure("cannot write to " + paths.core() + ": " + e.getMessage());
         }

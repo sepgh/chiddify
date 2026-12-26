@@ -8,7 +8,6 @@ import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.SafeFiles;
 import io.github.sepgh.chiddify.store.Settings;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -36,7 +35,8 @@ public final class Tester {
     /** @param result called once for each server, on this thread, as results arrive */
     public void test(List<Server> servers, State state, Settings settings, Optional<CoreService.Running> running,
             BiConsumer<Server, OptionalLong> result) {
-        if (running.isPresent()) {
+        // After an update, the running core may not know every server yet.
+        if (running.isPresent() && servers.stream().allMatch(s -> running.get().names().containsKey(s.id()))) {
             measure(servers, settings, running.get().endpoint(), result);
             return;
         }
@@ -51,12 +51,8 @@ public final class Tester {
                     .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .redirectInput(Path.of("/dev/null").toFile()).start();
             Process started = core;
-            Path file = config;
             // For Ctrl+C: nothing may be left behind.
-            cleanup = new Thread(() -> {
-                started.destroyForcibly();
-                file.toFile().delete();
-            });
+            cleanup = new Thread(started::destroyForcibly);
             Runtime.getRuntime().addShutdownHook(cleanup);
             waitFor(endpoint, core);
             measure(servers, settings, endpoint, result);
@@ -74,15 +70,13 @@ public final class Tester {
                     Thread.currentThread().interrupt();
                 }
             }
+            SafeFiles.delete(config);
             try {
-                if (config != null) {
-                    Files.deleteIfExists(config);
-                }
                 if (cleanup != null) {
                     Runtime.getRuntime().removeShutdownHook(cleanup);
                 }
-            } catch (IOException | IllegalStateException e) {
-                // Already shutting down, or the cleanup does it.
+            } catch (IllegalStateException e) {
+                // The program is ending, and the hook runs.
             }
         }
     }

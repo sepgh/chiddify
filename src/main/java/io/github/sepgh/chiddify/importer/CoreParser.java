@@ -39,6 +39,7 @@ public final class CoreParser {
     public CoreParser(Path binary, Path work) {
         this.binary = binary;
         this.work = work;
+        SafeFiles.sweep(work);
     }
 
     /** The core's view of the text: a config with outbounds and endpoints. */
@@ -58,8 +59,8 @@ public final class CoreParser {
         } catch (IOException e) {
             throw new Failure("cannot use " + work + ": " + e.getMessage());
         } finally {
-            delete(input);
-            delete(output);
+            SafeFiles.delete(input);
+            SafeFiles.delete(output);
         }
     }
 
@@ -90,7 +91,7 @@ public final class CoreParser {
         } catch (Refused e) {
             return reasons;
         } finally {
-            delete(input);
+            SafeFiles.delete(input);
         }
     }
 
@@ -108,6 +109,8 @@ public final class CoreParser {
             } catch (IOException e) {
                 throw new Failure("cannot run " + binary + ": " + e.getMessage());
             }
+            Thread cleanup = new Thread(process::destroyForcibly);
+            Runtime.getRuntime().addShutdownHook(cleanup);
             try {
                 if (!process.waitFor(SECONDS, TimeUnit.SECONDS)) {
                     throw new Refused("the core took too long");
@@ -117,21 +120,16 @@ public final class CoreParser {
                 throw new Failure("interrupted");
             } finally {
                 process.destroyForcibly();
+                try {
+                    Runtime.getRuntime().removeShutdownHook(cleanup);
+                } catch (IllegalStateException e) {
+                    // The program is ending, and the hook runs.
+                }
             }
             String text = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
             return new Finished(process.exitValue(), text.replaceAll("\u001b\\[[0-9;]*m", ""));
         } finally {
-            delete(log);
-        }
-    }
-
-    private static void delete(Path file) {
-        try {
-            if (file != null) {
-                Files.deleteIfExists(file);
-            }
-        } catch (IOException e) {
-            // It is private, and holds nothing that the saved state does not.
+            SafeFiles.delete(log);
         }
     }
 

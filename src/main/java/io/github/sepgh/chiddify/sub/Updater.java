@@ -156,11 +156,18 @@ public final class Updater {
     }
 
     /** Puts an updated profile into the state, and lets the selection and favourites follow their servers. */
-    public static State merge(State state, Profile fresh) {
-        Profile old = state.profiles().stream().filter(p -> p.id().equals(fresh.id())).findFirst().orElse(null);
+    public static State merge(State state, Profile downloaded) {
+        Profile old = state.profiles().stream().filter(p -> p.id().equals(downloaded.id())).findFirst().orElse(null);
         if (old == null) {
-            return state.withProfile(fresh);
+            return state.withProfile(downloaded);
         }
+        if (downloaded.problem() != null) {
+            return state.withProfile(old.withProblem(downloaded.problem(), downloaded.checked()));
+        }
+        // The user may have changed the profile while the download ran.
+        Profile fresh = new Profile(old.id(), old.name(), old.url(), old.userAgent(), downloaded.intervalHours(),
+                old.enabled(), downloaded.servers(), downloaded.rejected(), downloaded.usage(), downloaded.supportUrl(),
+                downloaded.webPage(), downloaded.updated(), downloaded.checked(), null);
         List<Server> servers = new ArrayList<>(fresh.servers());
         String selected = state.selected();
         for (Server before : old.servers()) {

@@ -244,4 +244,89 @@ class ImporterTest {
         ImportResult result = assertTimeout(java.time.Duration.ofSeconds(10), () -> read(links.toString()));
         assertEquals(5000, result.usable());
     }
+
+    /** The core creates every server while chiddify checks a list, and creating this one starts a program. */
+    @Test
+    void providersCannotRunPrograms() throws Exception {
+        java.nio.file.Path program = work.resolve("program.sh");
+        java.nio.file.Path proof = work.resolve("proof");
+        java.nio.file.Files.writeString(program, "#!/bin/sh\ntouch " + proof + "\n");
+        program.toFile().setExecutable(true);
+        ImportResult result = read(Json.write(Json.object("outbounds", List.of(
+                Json.object("type", "tor", "tag", "T", "executable_path", program.toString(), "data_directory",
+                        work.resolve("data").toString()),
+                Json.object("type", "socks", "tag", "ok", "server", "192.0.2.1", "server_port", 1080L)))));
+        assertEquals(List.of("ok"), names(result));
+        assertTrue(result.rejected().getFirst().reason().contains("\"tor\" are not supported"));
+        assertTrue(java.nio.file.Files.notExists(proof));
+        assertTrue(java.nio.file.Files.notExists(work.resolve("data")));
+    }
+
+    @Test
+    void providersCannotUseTheUsersFilesOrNetwork() {
+        String start = "{\"type\":\"%s\",\"tag\":\"x\",\"server\":\"192.0.2.1\",\"server_port\":443,";
+        for (String bad : List.of(start.formatted("ssh") + "\"user\":\"u\",\"private_key_path\":\"/etc/passwd\"}",
+                start.formatted("trojan") + "\"password\":\"p\",\"tls\":{\"enabled\":true,\"certificate_path\":\"/etc/passwd\"}}",
+                start.formatted("trojan") + "\"password\":\"p\",\"tls\":{\"enabled\":true,\"ech\":{\"enabled\":true,\"config_path\":\"/x\"}}}",
+                start.formatted("shadowsocks") + "\"method\":\"aes-128-gcm\",\"password\":\"p\",\"plugin\":\"v2ray-plugin\","
+                        + "\"plugin_opts\":\"tls;cert=/etc/passwd\"}",
+                start.formatted("shadowsocks") + "\"method\":\"aes-128-gcm\",\"password\":\"p\",\"plugin\":\"/bin/sh\"}",
+                "{\"type\":\"tailscale\",\"tag\":\"x\",\"advertise_exit_node\":true}",
+                start.formatted("socks") + "\"something_new\":1}")) {
+            ImportResult result = read("{\"outbounds\":[" + bad + "]}");
+            assertEquals(0, result.usable(), bad);
+            assertEquals(1, result.rejected().size(), bad);
+            assertTrue(result.rejected().getFirst().reason().matches(".*(not allow|not supported).*"), result.toString());
+        }
+    }
+
+    @Test
+    void settingsForTheUsersComputerAreDropped() {
+        ImportResult result = read("""
+                {"endpoints":[{"type":"wireguard","tag":"w","system":true,"name":"wg0","listen_port":23777,"mtu":1280,
+                "address":["10.0.0.2/32"],"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","bind_interface":"eth0",
+                "peers":[{"address":"192.0.2.5","port":51820,"public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=",
+                "allowed_ips":["0.0.0.0/0"]}]}]}""");
+        assertEquals(1, result.usable(), result.toString());
+        var outbound = result.servers().getFirst().outbound();
+        for (String dropped : List.of("system", "name", "listen_port", "bind_interface")) {
+            assertTrue(!outbound.containsKey(dropped), dropped);
+        }
+        assertEquals(1280L, outbound.get("mtu"));
+    }
+
+    @Test
+    void aGroupAsDetourMeansItsFirstChoice() {
+        ImportResult result = read("""
+                {"outbounds":[
+                {"type":"socks","tag":"exit","server":"192.0.2.1","server_port":1080,"detour":"chain"},
+                {"type":"selector","tag":"chain","outbounds":["other","hop"],"default":"hop"},
+                {"type":"socks","tag":"hop","server":"192.0.2.2","server_port":1080},
+                {"type":"socks","tag":"plain","server":"192.0.2.3","server_port":1080,"detour":"out"},
+                {"type":"direct","tag":"out"},
+                {"type":"socks","tag":"lost","server":"192.0.2.4","server_port":1080,"detour":"nowhere"}]}""");
+        assertEquals(List.of("exit", "hop", "plain"), names(result));
+        assertEquals(result.servers().get(1).id(), result.servers().get(0).detour());
+        assertEquals(null, result.servers().get(2).detour());
+        assertTrue(result.rejected().getFirst().reason().contains("nowhere"));
+    }
+
+    @Test
+    void clashNamesWithPunctuation() {
+        ImportResult result = read("""
+                proxies:
+                  - name: Germany, Frankfurt
+                    type: trojan
+                    server: 192.0.2.1
+                    port: 443
+                    password: p
+                  - type: trojan
+                    server: 192.0.2.2
+                    port: 443
+                    password: p
+                    name: US {fast}   # comment
+                  - {name: Braces, type: trojan, server: 192.0.2.3, port: 443, password: p}
+                """);
+        assertEquals(List.of("Germany, Frankfurt", "US {fast}", "Braces"), names(result), result.rejected().toString());
+    }
 }

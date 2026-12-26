@@ -240,4 +240,55 @@ class CoreTest {
     void noServers() {
         assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null));
     }
+
+    @Test
+    void manyAtOnce() throws Exception {
+        assumeSystemd();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            // Processes, because the lock is between processes.
+            String program = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+            Path file = home.resolve("servers.json");
+            Files.writeString(file, """
+                    {"outbounds":[{"type":"socks","tag":"s","server":"127.0.0.1","server_port":9}]}""");
+            Files.createDirectories(paths.settingsFile().getParent());
+            Files.writeString(paths.settingsFile(), "port = " + settings.port());
+            java.util.function.Function<List<String>, Integer> run = arguments -> {
+                try {
+                    List<String> command = new java.util.ArrayList<>(List.of(program, "-cp",
+                            System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                            "io.github.sepgh.chiddify.cli.Main"));
+                    command.addAll(arguments);
+                    ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true)
+                            .redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("many.log").toFile()));
+                    builder.environment().keySet().removeIf(k -> k.startsWith("XDG_") && !k.equals("XDG_RUNTIME_DIR"));
+                    builder.environment().putAll(Map.of("HOME", home.toString(), "CHIDDIFY_CORE", binary.toString(),
+                            "CHIDDIFY_UNIT", "chiddify-test-" + ProcessHandle.current().pid()));
+                    return builder.start().waitFor();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            assertEquals(0, run.apply(List.of("add", file.toString())), () -> read("many.log"));
+            var ups = java.util.stream.IntStream.range(0, 4).mapToObj(i -> pool.submit(() -> run.apply(List.of("up")))).toList();
+            for (var up : ups) {
+                assertEquals(0, up.get(), () -> read("many.log"));
+            }
+            // A crashed core counts as connected, and comes back.
+            long pid = service.running().orElseThrow().pid();
+            ProcessHandle.of(pid).orElseThrow().destroyForcibly();
+            Thread.sleep(300);
+            assertEquals(0, run.apply(List.of("status")), () -> read("many.log"));
+            assertNotEquals(pid, service.running().orElseThrow().pid());
+        } finally {
+            service.stop();
+        }
+    }
+
+    String read(String file) {
+        try {
+            return Files.readString(home.resolve(file));
+        } catch (java.io.IOException e) {
+            return e.toString();
+        }
+    }
 }

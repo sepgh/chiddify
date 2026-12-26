@@ -198,4 +198,32 @@ class UpdaterTest {
         assertEquals(State.AUTO, gone.selected());
         assertTrue(gone.active().stream().noneMatch(Server::favourite));
     }
+
+    @Test
+    void changesDuringADownloadStay() {
+        answers = Map.of("", links(3));
+        Profile old = create("/sub");
+        State state = State.empty().withProfile(old);
+        Profile good = updater.update(old, null);
+        assertFalse(Updater.merge(state.withProfile(old.withEnabled(false)), good).profiles().getFirst().enabled());
+
+        answers = Map.of("", "");
+        Profile failed = updater.update(old.withServers(List.of()), null);
+        Profile after = Updater.merge(state, failed).profiles().getFirst();
+        assertEquals(3, after.servers().size());
+        assertFalse(after.problem().isEmpty());
+    }
+
+    @Test
+    void aProviderThatStopsSendingIsGivenUp() {
+        http.createContext("/stall", exchange -> {
+            exchange.sendResponseHeaders(200, 1000);
+            exchange.getResponseBody().write("vless://".getBytes());
+            exchange.getResponseBody().flush();
+        });
+        Fetcher quick = new Fetcher(java.time.Duration.ofMillis(300));
+        IOException e = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+                () -> assertThrows(IOException.class, () -> quick.fetch(base + "/stall", "x", null)));
+        assertEquals("the provider did not send everything in time", e.getMessage());
+    }
 }

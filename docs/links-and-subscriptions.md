@@ -28,6 +28,14 @@ chiddify checks every entry and tells you what it left out and why:
 Some providers send messages as fake servers, for example "expires in 3 days" on
 the address `0.0.0.0`. These are left out too.
 
+## What a provider cannot do
+
+A list can contain more than addresses and passwords: the core has server types and
+options that start programs, read files or open your network. chiddify only passes on
+the types and options it knows to be harmless, and names every server it leaves out
+for this reason. Types that are left out completely include `tor`, `psiphon`,
+`tailscale`, `openvpn` and `openconnect`.
+
 ## Subscriptions
 
     chiddify sub list                 servers, used traffic and expiry

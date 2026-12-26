@@ -23,6 +23,7 @@ import io.github.sepgh.chiddify.store.Settings;
 import io.github.sepgh.chiddify.store.StateStore;
 import io.github.sepgh.chiddify.sub.Fetcher;
 import io.github.sepgh.chiddify.sub.Updater;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -37,6 +38,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -44,12 +46,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** What each command does. */
 final class Commands {
     /** The profile for servers that were added by hand. */
     static final String LOCAL = "local";
+    private static final String LOCAL_NAME = "My servers";
     private static final int LARGEST = 20 * 1024 * 1024;
     private static final String JSON = "--json";
 
@@ -114,12 +118,13 @@ final class Commands {
     private int up(Arguments arguments) {
         arguments.none();
         CoreService service = service(true);
-        if (service.running().isPresent()) {
+        State state = store.read();
+        Settings settings = settings();
+        Running running = service.exclusively(() -> service.running().isPresent() ? null : service.start(state, settings));
+        if (running == null) {
             out.line("Already connected.");
             return 0;
         }
-        State state = store.read();
-        Running running = service.start(state, settings());
         out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(state) + ".");
         out.line("Proxy for HTTP and SOCKS5: 127.0.0.1:" + running.proxyPort());
         return 0;
@@ -128,8 +133,11 @@ final class Commands {
     private int down(Arguments arguments) {
         arguments.none();
         CoreService service = service(false);
-        boolean was = service.running().isPresent();
-        service.stop();
+        boolean was = service.exclusively(() -> {
+            boolean exists = service.exists();
+            service.stop();
+            return exists;
+        });
         out.line(was ? "Disconnected." : "Not connected.");
         return 0;
     }
@@ -139,10 +147,16 @@ final class Commands {
         CoreService service = service(true);
         State state = store.read();
         Settings settings = settings();
-        service.stop();
-        service.start(state, settings);
+        restart(service, state, settings);
         out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(state) + ".");
         return 0;
+    }
+
+    private static void restart(CoreService service, State state, Settings settings) {
+        service.exclusively(() -> {
+            service.stop();
+            return service.start(state, settings);
+        });
     }
 
     private static String chosen(State state) {
@@ -169,18 +183,18 @@ final class Commands {
             }
             CoreApi.Totals totals = api.totals();
             CoreApi.Speed speed = api.speed();
-            Optional<Server> server = state.server(current);
+            // The core may still have servers that an update replaced, so it is asked first.
+            String name = core.names().get(current);
             long uptime = Math.max(Instant.now().getEpochSecond() - core.since(), 0);
             if (arguments.has(JSON)) {
                 out.json(Json.object("connected", true, "mode", state.mode(), "selected", selectedName(state), "server",
-                        server.map(Server::name).orElse(null), "proxy", "127.0.0.1:" + core.proxyPort(), "uptime_seconds",
+                        name, "proxy", "127.0.0.1:" + core.proxyPort(), "uptime_seconds",
                         uptime, "upload_bytes", totals.up(), "download_bytes", totals.down(), "upload_speed", speed.up(),
                         "download_speed", speed.down(), "connections", (long) totals.connections()));
                 return 0;
             }
             out.line(out.paint(Out.SUCCESS, "Connected") + " for " + Out.duration(uptime));
-            String name = server.map(Server::name).orElse("not chosen yet");
-            out.field("Server", name + (state.selected().equals(State.AUTO) ? " (automatic)" : ""));
+            out.field("Server", (name == null ? "not chosen yet" : name) + (state.selected().equals(State.AUTO) ? " (automatic)" : ""));
             out.field("Mode", state.mode());
             out.field("Proxy", "127.0.0.1:" + core.proxyPort() + " (HTTP and SOCKS5)");
             out.field("Speed", "down " + Out.bytes(speed.down()) + "/s, up " + Out.bytes(speed.up()) + "/s");
@@ -203,9 +217,7 @@ final class Commands {
                 api.select(id);
             } catch (Failure e) {
                 // The server was added after the core started.
-                CoreService service = service(true);
-                service.stop();
-                service.start(state, settings());
+                restart(service(true), state, settings());
             }
         }
         out.line("Using " + chosen(state) + (running.isPresent() ? "." : " at the next connection."));
@@ -384,9 +396,10 @@ final class Commands {
 
     /** Commands find profiles by name, so two never share one. */
     private Profile unique(Profile p) {
-        Set<String> names = store.read().profiles().stream().map(Profile::name).collect(Collectors.toSet());
+        Set<String> taken = new HashSet<>(Set.of(LOCAL, LOCAL_NAME.toLowerCase(Locale.ROOT)));
+        store.read().profiles().forEach(o -> taken.addAll(List.of(o.id(), o.name().toLowerCase(Locale.ROOT))));
         String name = p.name();
-        for (int i = 2; names.contains(name); i++) {
+        for (int i = 2; taken.contains(name.toLowerCase(Locale.ROOT)); i++) {
             name = p.name() + " (" + i + ")";
         }
         return new Profile(p.id(), name, p.url(), p.userAgent(), p.intervalHours(), p.enabled(), p.servers(), p.rejected(),
@@ -406,7 +419,7 @@ final class Commands {
         long[] added = {0};
         State state = store.update(s -> {
             Profile old = s.profiles().stream().filter(p -> p.id().equals(LOCAL)).findFirst().orElse(new Profile(LOCAL,
-                    "My servers", null, null, 0, true, List.of(), List.of(), null, null, null, 0, 0, null));
+                    LOCAL_NAME, null, null, 0, true, List.of(), List.of(), null, null, null, 0, 0, null));
             List<Server> all = new ArrayList<>(old.servers());
             Set<String> ids = all.stream().map(Server::id).collect(Collectors.toSet());
             added[0] = 0;
@@ -525,12 +538,20 @@ final class Commands {
     }
 
     private static Profile profile(State state, String wanted) {
-        List<Profile> found = state.profiles().stream()
-                .filter(p -> p.id().equals(wanted) || p.name().equalsIgnoreCase(wanted)).toList();
-        if (found.isEmpty()) {
-            throw new Failure("no profile is called \"" + Text.name(wanted) + "\"; see: chiddify sub list");
+        // Names come from providers, so one that looks like an id must not hide another profile.
+        List<Predicate<Profile>> tries = List.of(p -> p.name().equals(wanted), p -> p.id().equals(wanted),
+                p -> p.name().equalsIgnoreCase(wanted));
+        for (Predicate<Profile> fits : tries) {
+            List<Profile> found = state.profiles().stream().filter(fits).toList();
+            if (found.size() == 1) {
+                return found.getFirst();
+            }
+            if (found.size() > 1) {
+                throw new Failure("\"" + Text.name(wanted) + "\" fits " + found.size()
+                        + " profiles; write the name as in: chiddify sub list");
+            }
         }
-        return found.getFirst();
+        throw new Failure("no profile is called \"" + Text.name(wanted) + "\"; see: chiddify sub list");
     }
 
     private int update(List<Profile> profiles, boolean json) {
@@ -610,8 +631,16 @@ final class Commands {
     private int logs(Arguments arguments) {
         arguments.none();
         try {
-            return new ProcessBuilder(service(false).logCommand(arguments.has("-f"), 200)).inheritIO().start().waitFor() == 0
-                    ? 0 : Failure.GENERAL;
+            Process journal = new ProcessBuilder(service(false).logCommand(arguments.has("-f"), 200))
+                    .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            Runtime.getRuntime().addShutdownHook(new Thread(journal::destroy));
+            // Servers can put any text into the core's messages.
+            try (BufferedReader lines = journal.inputReader(StandardCharsets.UTF_8)) {
+                for (String line; (line = lines.readLine()) != null;) {
+                    out.line(Text.clean(line.replaceAll("\u001b\\[[0-9;]*m", "")));
+                }
+            }
+            return journal.waitFor() == 0 ? 0 : Failure.GENERAL;
         } catch (IOException e) {
             throw new Failure("cannot run journalctl: " + e.getMessage());
         } catch (InterruptedException e) {

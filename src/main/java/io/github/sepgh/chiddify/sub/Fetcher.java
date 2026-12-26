@@ -16,11 +16,23 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Downloads a subscription. Error messages never contain its address, which works like a password. */
 public class Fetcher {
     private static final int LARGEST = 20 * 1024 * 1024;
     private static final int MOST_REDIRECTS = 5;
+
+    private final Duration bodyTime;
+
+    public Fetcher() {
+        this(Duration.ofSeconds(60));
+    }
+
+    /** @param bodyTime how long the answer's text may take */
+    Fetcher(Duration bodyTime) {
+        this.bodyTime = bodyTime;
+    }
 
     public record Reply(String body, Map<String, String> headers) {}
 
@@ -103,7 +115,33 @@ public class Fetcher {
         return text.contains("\ufffd") ? header : text;
     }
 
-    private static String read(InputStream in) throws IOException {
+    private String read(InputStream in) throws IOException {
+        AtomicBoolean late = new AtomicBoolean();
+        Thread clock = Thread.ofVirtual().start(() -> {
+            try {
+                Thread.sleep(bodyTime);
+                late.set(true);
+                in.close();
+            } catch (InterruptedException | IOException e) {
+                // The text arrived, or reading it fails by itself.
+            }
+        });
+        try {
+            String text = readAll(in);
+            if (!late.get()) {
+                return text;
+            }
+        } catch (IOException e) {
+            if (!late.get()) {
+                throw e;
+            }
+        } finally {
+            clock.interrupt();
+        }
+        throw new IOException("the provider did not send everything in time");
+    }
+
+    private static String readAll(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] part = new byte[16384];
         for (int n; (n = in.read(part)) >= 0;) {

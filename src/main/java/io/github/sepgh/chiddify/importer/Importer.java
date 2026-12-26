@@ -61,6 +61,24 @@ public final class Importer {
                     // The core would download it, which is not its business.
                     reasons.put(i, "a web address inside a list; add it by itself if it is a subscription");
                 }
+                if (format == Format.SING_BOX) {
+                    // Before any core sees it: some types run a program as soon as they are created.
+                    for (Object outbound : Json.asMap(entries.get(i).content()).values()) {
+                        String problem = Guard.problem(Json.asMap(outbound));
+                        if (problem != null) {
+                            reasons.put(i, problem);
+                        }
+                    }
+                }
+            }
+            // The markers are complete only now.
+            for (int i = 0; i < entries.size() && format == Format.SING_BOX; i++) {
+                for (Object outbound : Json.asMap(entries.get(i).content()).values()) {
+                    String detour = Json.string(Json.asMap(outbound), "detour", "");
+                    if (!detour.isEmpty() && !markers.containsKey(detour)) {
+                        reasons.putIfAbsent(i, "it connects through \"" + Text.name(detour) + "\", which is not a server");
+                    }
+                }
             }
         }
 
@@ -95,6 +113,15 @@ public final class Importer {
             if (InputReader.isServerType(Json.string(outbound, "type", ""))) {
                 Map<String, Object> content = new LinkedHashMap<>(outbound);
                 String tag = String.valueOf(content.remove("tag"));
+                String problem = Guard.problem(content);
+                if (problem != null) {
+                    int entry = entries.size() == 1 ? 0 : entry(tag);
+                    if (entry >= 0) {
+                        reasons.putIfAbsent(entry, problem);
+                    }
+                    return;
+                }
+                Guard.clean(content);
                 found.putIfAbsent(tag, new Found(tag, endpoint, content));
             }
         }
@@ -116,12 +143,7 @@ public final class Importer {
                         Map<String, Object> outbound = new LinkedHashMap<>(Json.asMap(value));
                         outbound.put("tag", marker);
                         if (outbound.get("detour") instanceof String detour) {
-                            String to2 = markers.get(detour);
-                            if (to2 == null) {
-                                outbound.remove("detour");
-                            } else {
-                                outbound.put("detour", to2);
-                            }
+                            outbound.put("detour", markers.get(detour));
                         }
                         Json.asList(config.computeIfAbsent(key, k -> new ArrayList<>())).add(outbound);
                     });

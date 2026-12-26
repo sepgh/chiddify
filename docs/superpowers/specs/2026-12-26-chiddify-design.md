@@ -331,6 +331,17 @@ chiddify doctor
 `--version` everywhere. Exit codes: 0 success, 1 failure, 2 wrong usage, 3 not
 connected, 4 needs elevation.
 
+## Untrusted lists
+
+A subscription is written by a stranger. A sing-box list can name a program for the
+core to run (`tor` with `executable_path`), files to read (`private_key_path`,
+`certificate_path`) or a share of the user's network (`tailscale`), and the core
+acts on some of it as soon as chiddify checks the list [measured]. So chiddify has a
+list of allowed types and options, in `importer/Guard.java`, and refuses the rest
+before a core sees it. A new core version can bring new options, and they stay
+refused until someone adds them there. Settings that only describe the provider's
+idea of the user's computer, such as `bind_interface` and `listen_port`, are dropped.
+
 ## Privacy
 
 hiddify-core looks up the location of servers at public sites (ipapi.co,
