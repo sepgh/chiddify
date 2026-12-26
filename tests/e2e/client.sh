@@ -12,7 +12,7 @@ failed=0
 port=29080
 mkdir -p "$work/config/chiddify"
 echo "port = $port" >"$work/config/chiddify/settings.conf"
-# shellcheck disable=SC2329 # used by trap
+# shellcheck disable=SC2317,SC2329 # used by trap
 cleanup() {
 	"$chiddify" down >/dev/null 2>&1
 	rm -rf "$work"
