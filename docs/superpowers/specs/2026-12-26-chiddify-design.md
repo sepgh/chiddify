@@ -157,8 +157,9 @@ logs and error messages never contain a full link.
 Servers from an encrypted config are locked: they can be used, tested and
 starred, but not viewed, edited, copied, shown as QR or exported.
 
-One invalid link makes the core reject a whole list, so chiddify narrows it down
-and rejects only that link. The core cannot read SIP008, so chiddify converts it.
+The core puts a silent placeholder in the place of an invalid server, so chiddify
+runs one check that names them without connecting anywhere. It also downloads web
+addresses it finds inside a list, so chiddify takes those out first [measured]. The core cannot read SIP008, so chiddify converts it.
 WireGuard files work [measured]. Encrypted configs have not been tried yet. An
 `http(s)` address is treated as a subscription; an HTTP proxy is added through
 the form or as `phttp://`.
