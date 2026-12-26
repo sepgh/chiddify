@@ -17,7 +17,7 @@ test address with its own name, which proves which one carried the traffic.
 | Stop TUN | Interface and routing rules were removed |
 | Start and stop without `sudo` | Yes, through a polkit rule; another service was refused |
 | Undo TUN after 15 seconds | Yes, by a system timer |
-| New SSH connections while TUN is on | Yes, from the local network and through the default route |
+| SSH while TUN is on | A session open from the local network stayed up; new connections through the default route worked |
 | Rules by process | For the user's own programs; not for root's |
 | DNS without `systemd-resolved` | Yes |
 | Memory of the core | About 103 MB RSS, 24 MB private, with eight servers |
@@ -36,7 +36,7 @@ test address with its own name, which proves which one carried the traffic.
 
 - IPv6; the test network had none.
 - UDP other than DNS and mKCP.
-- An SSH session that is already open while TUN starts, checked by itself.
+- An open SSH session that comes through the default route while TUN starts.
 - Servers other than VLESS, TLS certificates, gRPC and HTTPUpgrade connections.
 - Boot start, sleep and wake, or changing networks.
 - Real hardware, and a real server on the other side of the internet.
