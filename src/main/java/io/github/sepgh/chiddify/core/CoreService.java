@@ -1,0 +1,202 @@
+package io.github.sepgh.chiddify.core;
+
+import io.github.sepgh.chiddify.Failure;
+import io.github.sepgh.chiddify.Text;
+import io.github.sepgh.chiddify.json.Json;
+import io.github.sepgh.chiddify.json.JsonException;
+import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Paths;
+import io.github.sepgh.chiddify.store.SafeFiles;
+import io.github.sepgh.chiddify.store.Settings;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** The core as a systemd user unit. It belongs to systemd, so it goes on when chiddify ends. */
+public final class CoreService {
+    private static final Duration START = Duration.ofSeconds(20);
+
+    private final Path binary;
+    private final Paths paths;
+    private final String unit;
+
+    public CoreService(Path binary, Paths paths, String unit) {
+        this.binary = binary;
+        this.paths = paths;
+        this.unit = unit + ".service";
+    }
+
+    /** @param since when it started, in seconds since 1970 */
+    public record Running(Endpoint endpoint, long since, long pid, int proxyPort) {
+        public InetSocketAddress proxy() {
+            return new InetSocketAddress(InetAddress.getLoopbackAddress(), proxyPort);
+        }
+    }
+
+    private record Finished(int exitCode, String output) {}
+
+    public Optional<Running> running() {
+        Finished shown = systemctl("show", unit, "--timestamp=unix", "-p", "ActiveState,ActiveEnterTimestamp,MainPID");
+        if (shown.exitCode() != 0) {
+            throw new Failure("chiddify needs a systemd user session, and there is none here (" + Text.name(shown.output()) + ")");
+        }
+        long since = 0;
+        long pid = 0;
+        boolean active = false;
+        for (String line : shown.output().lines().toList()) {
+            String value = line.substring(line.indexOf('=') + 1);
+            if (line.startsWith("ActiveState=")) {
+                active = value.equals("active");
+            } else if (line.startsWith("ActiveEnterTimestamp=") && value.matches("@\\d+")) {
+                since = Long.parseLong(value.substring(1));
+            } else if (line.startsWith("MainPID=") && value.matches("\\d+")) {
+                pid = Long.parseLong(value);
+            }
+        }
+        if (!active) {
+            return Optional.empty();
+        }
+        try {
+            Map<String, Object> api = Json.parseObject(Files.readString(apiFile()));
+            Endpoint endpoint = new Endpoint((int) Json.number(api, "port", 0), Json.string(api, "secret", ""));
+            return Optional.of(new Running(endpoint, since, pid, (int) Json.number(api, "proxy_port", 0)));
+        } catch (IOException | JsonException e) {
+            throw new Failure("the core is running, but its connection details are lost; try: chiddify restart");
+        }
+    }
+
+    public Running start(State state, Settings settings) {
+        Endpoint endpoint = Endpoint.create();
+        String config = Json.write(CoreConfig.build(state, settings, endpoint, paths.core().resolve("cache.db")));
+        requireFree(settings);
+        try {
+            SafeFiles.write(configFile(), config);
+            SafeFiles.write(apiFile(), Json.write(Json.object("port", (long) endpoint.port(), "secret", endpoint.secret(),
+                    "proxy_port", (long) settings.port())));
+        } catch (IOException e) {
+            throw new Failure("cannot write to " + paths.core() + ": " + e.getMessage());
+        }
+        systemctl("reset-failed", unit);
+        Finished started = run("systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit,
+                "--description=chiddify connection", "-p", "Restart=on-failure", "-p", "RestartSec=3", "-p", "UMask=0077",
+                "-p", "NoNewPrivileges=yes", "-p", "WorkingDirectory=" + paths.core(), "--",
+                binary.toString(), "srun", "-c", configFile().toString());
+        if (started.exitCode() != 0) {
+            throw new Failure("systemd could not start the core: " + Text.name(started.output()));
+        }
+        try (CoreApi api = new CoreApi(endpoint)) {
+            long end = System.nanoTime() + START.toNanos();
+            while (System.nanoTime() < end) {
+                if (api.ready()) {
+                    // The core remembers an older choice, which may not be the user's last one.
+                    api.select(state.selected());
+                    api.mode(state.mode());
+                    return running().orElseThrow(() -> new Failure("the core stopped right after its start"));
+                }
+                if (restarted()) {
+                    break;
+                }
+                sleep(100);
+            }
+        } catch (Failure e) {
+            stop();
+            throw e;
+        }
+        String why = lastError();
+        stop();
+        throw new Failure("the core did not start" + (why.isEmpty() ? "" : ": " + why));
+    }
+
+    public void stop() {
+        Finished stopped = systemctl("stop", unit);
+        // 5 is "not loaded": it was not running.
+        if (stopped.exitCode() != 0 && stopped.exitCode() != 5) {
+            throw new Failure("systemd could not stop the core: " + Text.name(stopped.output()));
+        }
+        try {
+            Files.deleteIfExists(apiFile());
+            Files.deleteIfExists(configFile());
+        } catch (IOException e) {
+            // They are private, and the next start replaces them.
+        }
+    }
+
+    /** The command that shows the core's log. */
+    public List<String> logCommand(boolean follow, int lines) {
+        List<String> command = new ArrayList<>(List.of("journalctl", "--user", "--unit=" + unit, "--output=cat",
+                "--no-pager", "--lines=" + lines));
+        if (follow) {
+            command.add("--follow");
+        }
+        return command;
+    }
+
+    private Path configFile() {
+        return paths.core().resolve("config.json");
+    }
+
+    private Path apiFile() {
+        return paths.core().resolve("api.json");
+    }
+
+    private boolean restarted() {
+        Finished shown = systemctl("show", unit, "-p", "NRestarts,ActiveState");
+        return !shown.output().contains("NRestarts=0") || shown.output().contains("ActiveState=failed")
+                || shown.output().contains("SubState=auto-restart") || shown.output().contains("ActiveState=activating");
+    }
+
+    private String lastError() {
+        String log = run(logCommand(false, 20).toArray(String[]::new)).output().replaceAll("\u001b\\[[0-9;]*m", "");
+        List<String> errors = log.lines().filter(l -> l.startsWith("FATAL")).toList();
+        return errors.isEmpty() ? "" : Text.name(errors.getLast().replaceFirst("^FATAL\\[\\d+\\]\\s*", ""));
+    }
+
+    private static void requireFree(Settings settings) {
+        try (ServerSocket socket = new ServerSocket()) {
+            socket.setReuseAddress(true);
+            socket.bind(settings.allowLan() ? new InetSocketAddress(settings.port())
+                    : new InetSocketAddress(InetAddress.getLoopbackAddress(), settings.port()));
+        } catch (IOException e) {
+            throw new Failure("port " + settings.port() + " is already used by another program; choose another with"
+                    + " \"port = NUMBER\" in the settings file");
+        }
+    }
+
+    private static Finished systemctl(String... arguments) {
+        List<String> command = new ArrayList<>(List.of("systemctl", "--user"));
+        command.addAll(List.of(arguments));
+        return run(command.toArray(String[]::new));
+    }
+
+    private static Finished run(String... command) {
+        try {
+            Process process = new ProcessBuilder(command).redirectErrorStream(true)
+                    .redirectInput(Path.of("/dev/null").toFile()).start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new Finished(process.waitFor(), output);
+        } catch (IOException e) {
+            throw new Failure("cannot run " + command[0] + "; chiddify needs systemd");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Failure("interrupted");
+        }
+    }
+
+    static void sleep(long milliseconds) {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Failure("interrupted");
+        }
+    }
+}

@@ -37,6 +37,49 @@ public final class Text {
         return clean.substring(0, clean.offsetByCodePoints(0, LONGEST_NAME)).strip();
     }
 
+    /** How many columns the text takes in a terminal, for clean text. */
+    public static int width(String s) {
+        int width = 0;
+        int previous = 0;
+        boolean halfFlag = false;
+        for (int c : s.codePoints().toArray()) {
+            int type = Character.getType(c);
+            if (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK || type == Character.FORMAT
+                    || previous == 0x200d || (c >= 0x1f3fb && c <= 0x1f3ff)) {
+                previous = c;
+                continue;
+            }
+            boolean flag = c >= 0x1f1e6 && c <= 0x1f1ff;
+            if (flag && halfFlag) {
+                halfFlag = false;
+            } else {
+                halfFlag = flag;
+                width += flag || wide(c) ? 2 : 1;
+            }
+            previous = c;
+        }
+        return width;
+    }
+
+    private static boolean wide(int c) {
+        return (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf && c != 0x303f) || (c >= 0xac00 && c <= 0xd7a3)
+                || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60)
+                || (c >= 0xffe0 && c <= 0xffe6) || Character.isEmojiPresentation(c) || (c >= 0x20000 && c <= 0x3fffd);
+    }
+
+    /** The text cut or filled to exactly this many columns. */
+    public static String fit(String s, int columns) {
+        int width = width(s);
+        if (width <= columns) {
+            return s + " ".repeat(columns - width);
+        }
+        String cut = s;
+        while (width(cut) > columns - 1) {
+            cut = cut.substring(0, cut.offsetByCodePoints(cut.length(), -1));
+        }
+        return cut + "…" + " ".repeat(columns - 1 - width(cut));
+    }
+
     /** Percent decoding that leaves a plus sign alone and returns broken text unchanged. */
     public static String percentDecode(String s) {
         try {

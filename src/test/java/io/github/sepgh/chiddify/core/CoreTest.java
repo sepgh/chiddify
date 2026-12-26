@@ -1,0 +1,179 @@
+package io.github.sepgh.chiddify.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import io.github.sepgh.chiddify.Failure;
+import io.github.sepgh.chiddify.RealCore;
+import io.github.sepgh.chiddify.importer.CoreParser;
+import io.github.sepgh.chiddify.importer.Importer;
+import io.github.sepgh.chiddify.importer.Input;
+import io.github.sepgh.chiddify.importer.InputReader;
+import io.github.sepgh.chiddify.json.Json;
+import io.github.sepgh.chiddify.model.Profile;
+import io.github.sepgh.chiddify.model.Server;
+import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Paths;
+import io.github.sepgh.chiddify.store.Settings;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.ConcurrentHashMap;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Runs the real core. Its "servers" are a second core on this machine. */
+class CoreTest {
+    @TempDir Path home;
+    Path binary;
+    Paths paths;
+    CoreService service;
+    Process far;
+    HttpServer web;
+    Settings settings;
+    State state;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        binary = RealCore.path();
+        paths = Paths.of(Map.of("HOME", home.toString()));
+        service = new CoreService(binary, paths, "chiddify-test-" + ProcessHandle.current().pid());
+        web = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        web.createContext("/", e -> {
+            e.sendResponseHeaders(204, -1);
+            e.close();
+        });
+        web.start();
+        settings = new Settings(freePort(), false, "1.1.1.1", "system",
+                "http://127.0.0.1:" + web.getAddress().getPort() + "/", "warn");
+        int port = freePort();
+        Path config = home.resolve("far.json");
+        Files.writeString(config, Json.write(Json.object("log", Json.object("level", "error"), "inbounds",
+                List.of(Json.object("type", "socks", "listen", "127.0.0.1", "listen_port", (long) port)), "outbounds",
+                List.of(Json.object("type", "direct", "tag", "d")))));
+        far = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        Input.Entries links = (Input.Entries) InputReader.read("socks://127.0.0.1:" + port + "#works\nsocks://127.0.0.1:"
+                + freePort() + "#dead");
+        List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(links, "p", false).servers();
+        assertEquals(2, servers.size());
+        state = State.empty().withProfile(new Profile("p", "P", null, null, 0, true, servers, List.of(), null, null,
+                null, 0, 0, null));
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (web != null) {
+            web.stop(0);
+        }
+        if (far != null) {
+            far.destroyForcibly().waitFor();
+        }
+    }
+
+    static int freePort() throws Exception {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
+    }
+
+    String id(String name) {
+        return state.active().stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    void assumeSystemd() {
+        try {
+            service.running();
+        } catch (Failure e) {
+            assumeTrue(false, e.getMessage());
+        }
+    }
+
+    @Test
+    void startsSwitchesAndStops() {
+        assumeSystemd();
+        assertTrue(service.running().isEmpty());
+        try {
+            CoreService.Running running = service.start(state.withSelected(id("works")).withMode("global"), settings);
+            assertEquals(settings.port(), running.proxyPort());
+            assertTrue(running.pid() > 0 && running.since() > 1_700_000_000L);
+            try (CoreApi api = new CoreApi(running.endpoint())) {
+                assertEquals(id("works"), api.current(CoreConfig.SELECT));
+                api.select(id("dead"));
+                assertEquals(id("dead"), api.current(CoreConfig.SELECT));
+                api.mode("rule");
+                api.speed();
+                assertEquals(0, api.totals().connections());
+            }
+            // A new start follows the saved choice, not what the core remembers.
+            service.stop();
+            running = service.start(state.withSelected(id("works")), settings);
+            try (CoreApi api = new CoreApi(running.endpoint())) {
+                assertEquals(id("works"), api.current(CoreConfig.SELECT));
+            }
+        } finally {
+            service.stop();
+        }
+        assertTrue(service.running().isEmpty());
+        assertFalse(Files.exists(paths.core().resolve("config.json")));
+        service.stop();
+    }
+
+    @Test
+    void aBusyPortIsExplained() throws Exception {
+        assumeSystemd();
+        try (ServerSocket busy = new ServerSocket(settings.port(), 1, InetAddress.getLoopbackAddress())) {
+            Failure failure = assertThrows(Failure.class, () -> service.start(state, settings));
+            assertTrue(failure.getMessage().contains("port " + busy.getLocalPort() + " is already used"));
+        }
+        assertTrue(service.running().isEmpty());
+    }
+
+    @Test
+    void testsWithoutAConnection() throws Exception {
+        Map<String, OptionalLong> results = new ConcurrentHashMap<>();
+        new Tester(binary, paths).test(state.active(), state, settings, Optional.empty(), (s, d) -> results.put(s.name(), d));
+        assertTrue(results.get("works").isPresent());
+        assertTrue(results.get("dead").isEmpty());
+        assertThrows(IllegalStateException.class, () -> new Tester(binary, paths).test(state.active(), state, settings,
+                Optional.empty(), (s, d) -> {
+                    throw new IllegalStateException("from the caller");
+                }));
+        assertEquals(0, ProcessHandle.current().children().filter(p -> p.pid() != far.pid()).count());
+        try (var files = Files.list(paths.core())) {
+            assertTrue(files.noneMatch(f -> f.getFileName().toString().startsWith(".new")));
+        }
+    }
+
+    @Test
+    void referencesBetweenServersAreKept() {
+        Input.Entries input = (Input.Entries) InputReader.read("""
+                {"outbounds":[{"type":"socks","tag":"a","server":"192.0.2.1","server_port":1080,"detour":"b"},
+                {"type":"socks","tag":"b","server":"192.0.2.2","server_port":1080}]}""");
+        List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(input, "p", false).servers();
+        State chained = State.empty().withProfile(state.profiles().getFirst().withServers(servers));
+        Map<String, Object> config = CoreConfig.build(chained, settings, Endpoint.create(), null);
+        Map<String, Object> a = Json.maps(config, "outbounds").get(3);
+        assertEquals(servers.get(1).id(), a.get("detour"));
+        assertNotEquals(a.get("tag"), a.get("detour"));
+        assertEquals(List.of(), Json.asList(config.get("inbounds")));
+    }
+
+    @Test
+    void noServers() {
+        assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null));
+    }
+}
