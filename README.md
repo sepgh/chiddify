@@ -12,3 +12,8 @@ chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
 **Status: design.** There is nothing to install yet.
+
+- [Design](docs/superpowers/specs/2026-12-26-chiddify-design.md)
+- [Prototype results](docs/prototype-results.md)
+
+Usage pages will be added to `docs/` together with the features they describe.

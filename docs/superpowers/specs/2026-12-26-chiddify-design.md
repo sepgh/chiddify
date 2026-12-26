@@ -1,6 +1,7 @@
 # chiddify design
 
-Slogan: Hiddify for CUI. Status: waiting for the owner's approval.
+Slogan: Hiddify for CUI. Status: prototype done
+([results](../../prototype-results.md)); waiting for the owner's approval.
 
 Labels: **[owner]** was decided or asked for by the owner. **[proposed]** is a
 call made while writing this and can be changed. **[measured]** was observed in
@@ -55,9 +56,8 @@ What matters most, in order:
 | Go, Bubble Tea | Mature, simple static binary | Not the owner's language |
 | Rust, Ratatui | Probably the leanest | Hardest for the owner to maintain |
 
-The owner accepted the memory cost of hiddify-core for its link support. If the
-prototype (milestone 0) fails, mihomo is the fallback, and that is a question for
-the owner, not a silent switch.
+The owner accepted the memory cost of hiddify-core for its link support. The
+prototype confirmed the choice, with one open question under Privacy.
 
 ## How it fits together
 
@@ -109,12 +109,13 @@ means that no core is running.
 |---|---|---|
 | Set up by | first `chiddify up`, no root | `sudo chiddify service install` |
 | Runs as | the user | the same user, never root |
-| Extra rights | none | `CAP_NET_ADMIN`, and only what milestone 0 proves necessary |
+| Extra rights | none | `CAP_NET_ADMIN` only [measured] |
 | Modes | proxy | proxy and TUN |
 | Starts | when asked | at boot, if enabled |
 | Ends | on disconnect, or when the user's last session on the machine ends | on disconnect or shutdown |
 
-- A polkit rule lets that one user start, stop and restart that one unit.
+- A polkit rule lets that one user start, stop and restart that one unit and its
+  rollback timer, and nothing else [measured].
 - Only one service is active at a time. Installing the system service moves the
   current profile to it.
 - No file capabilities on the core binary: that would let any user gain them.
@@ -252,6 +253,7 @@ Servers, showing only the list part:
 | Settings | Icons: Nerd Font or plain text | v1 |
 | Settings | Service: install, start at boot, status, uninstall | v1 |
 | Settings | Edit the settings file or a raw JSON override in `$EDITOR`, checked before use | v1 |
+| Settings | Updates: check now, notes, install, roll back, daily check on or off | v1 |
 | Settings | Versions, licences and a self-check (`doctor`) | v1 |
 | Settings | Kill switch; WARP; per-app proxy | Later |
 
@@ -262,8 +264,12 @@ refreshed weekly by the subscription timer. [proposed]
 chiddify does not change the proxy settings of other programs in v1. TUN covers
 everything; without it, `chiddify env` prints the variables. [proposed]
 
-"Own rules by process" depends on what an unprivileged core may read; milestone 0
-decides whether it stays in v1.
+Rules by process work for the user's own programs only. Programs of other users,
+root included, are not matched, because the core has no right to look at them
+[measured]. The rule editor says so.
+
+cui-linux has neither `systemd-resolved` nor `nft`, so TUN and DNS must work
+without them; they do [measured].
 
 ### Behaviour rules [owner]
 
@@ -286,12 +292,15 @@ These come from the owner's brief for cui-linux and are requirements.
 
 ### Safe TUN
 
-Before TUN is enabled, a transient systemd timer is set to turn it off after 15
-seconds. "Keep it?" cancels the timer. The timer lives outside the interface, so
-it also works when the change cuts off the SSH session that made it.
+Before TUN is enabled, a system timer shipped with the package is set to turn it
+off after 15 seconds. "Keep it?" cancels the timer. It is a system unit, so it
+also works when the change cuts off the SSH session that made it [measured].
 
-The address of the current SSH client is also kept out of the tunnel, so the
-session should survive in the first place; the timer is the safety net.
+An SSH session normally survives, because its replies keep using the normal
+route [measured]. chiddify must not exclude the SSH client's address: doing so
+made the core pull the local network into the tunnel and locked us out of the
+test machine. Any exclusion the user adds therefore also excludes the local
+subnets.
 `chiddify tun on --yes` skips both the question and the timer. TUN is started at
 boot only after it has been confirmed once on that machine. [proposed]
 
@@ -310,22 +319,97 @@ chiddify sub list|update|remove
 chiddify logs [-f]
 chiddify env                      print proxy variables for the shell
 chiddify service install|uninstall|status
+chiddify update [--check|--rollback]
 chiddify doctor
 ```
 
-`--json` on `status`, `list`, `test`, `add`, `sub list` and `doctor`; `--help` and
+`--json` on `status`, `list`, `test`, `add`, `sub list`, `update --check` and
+`doctor`; `--help` and
 `--version` everywhere. Exit codes: 0 success, 1 failure, 2 wrong usage, 3 not
 connected, 4 needs elevation.
 
 ## Privacy
 
-hiddify-core looks up exit IPs at public sites (ipapi.co and ip-api.com were
-seen) on its own, right after start [measured]. No off switch was found in its
-options. chiddify should make no lookup the user did not ask for, so milestone 0
-must find a way to stop this. If there is none, the owner decides, and the
-README says so plainly.
+hiddify-core looks up the location of servers at public sites (ipapi.co,
+ip-api.com, ipinfo.io and ipwho.is were seen) whenever a delay test succeeds,
+which includes every start. The requests go through the proxy, so those sites see
+the proxy's exit address, not the user's own. From the source, they are also asked
+about the server's address. There is no off switch, and the `ipinfo_url` option
+only adds a site before the others [measured].
 
-chiddify sends no telemetry and does not check for updates by itself.
+**Open question for the owner:**
+
+- **Keep the official core (recommended).** Say this plainly in the README and
+  propose an off switch to the hiddify-core project.
+- **Build our own core without the lookups.** Private, but every core update
+  becomes our work, and configs that providers encrypt for Hiddify stop working,
+  because only the official build holds the key.
+
+chiddify itself sends no telemetry. Its only own request is the update check.
+
+## Updates [owner: must check, verify and update]
+
+Releases are published on GitHub. An installed copy finds, verifies and installs
+them itself. [proposed]
+
+### What a release contains
+
+| File | Purpose |
+|---|---|
+| `chiddify_VERSION_amd64.deb` | the package, including the pinned core |
+| `release.json` | version, date, size and SHA-256 of the package, core version, notes |
+| `release.json.sig` | Ed25519 signature of `release.json` |
+
+The public key is built into chiddify, so a changed file on GitHub, or a
+man in the middle, cannot produce an accepted update. A second, spare public key is
+built in as well, so the first can be replaced.
+
+### Checking
+
+- Once a day, by the timer that also updates subscriptions, through the proxy when
+  connected. No extra process stays running.
+- The first-run screen mentions it, and Settings can turn it off.
+- A new version shows as a quiet notice in the interface and in `status`. It is
+  never installed without being asked for.
+
+### Installing
+
+1. Download to the cache directory.
+2. Check the signature, then the size and SHA-256.
+3. Show the version and notes, and ask.
+4. Ask for elevation for this step only. The elevated part copies the package to
+   a directory only root can write, **verifies it again**, and runs `apt install`
+   on that copy, so the file cannot be swapped after the check.
+5. The current connection keeps running on the old core. chiddify offers to
+   reconnect to use the new one.
+
+- A version older than the installed one is refused, even when correctly signed.
+- The last installed package is kept. `chiddify update --rollback` returns to it.
+- Stored files carry a format number. They are copied before a migration, and a
+  rollback restores that copy.
+- Any failure leaves the installed version untouched and says what went wrong.
+- Core updates arrive only inside a chiddify release, after our tests have passed.
+
+```
+chiddify update                   check, verify, ask, install
+chiddify update --check           only report; --json for scripts
+chiddify update --rollback        return to the previous version
+```
+
+### Publishing a release
+
+One script, `scripts/release.sh VERSION`, documented in `docs/releasing.md`:
+
+1. Run all tests and build the package in a Debian 13 container.
+2. In the VM, install the previous release and update to the new one.
+3. Sign with a key that stays on the owner's machine and never goes to GitHub.
+4. Create a draft release. The owner looks at it and publishes it.
+
+If both keys are lost, users have to install the next version by hand, so the
+spare key is stored offline, away from the first.
+
+An APT repository, for updates through `apt upgrade`, can be added later with the
+same packages. It is not in v1 because it needs hosting and a second signing setup.
 
 ## Packaging
 
@@ -351,15 +435,13 @@ chiddify sends no telemetry and does not check for updates by itself.
 
 ## Milestones
 
-0. **Prototype, thrown away.** With a real VLESS server: connect, switch live,
-   TUN as an unprivileged user in the cui-linux VM, 15-second rollback, stop the
-   IP lookups, rules by process. Report, then decide whether hiddify-core stays.
+0. Prototype. **Done**, see the [results](../../prototype-results.md).
 1. Core control and storage, `up`, `down`, `status`, `use`.
 2. Importing and subscriptions, with a set of sample inputs from many apps.
 3. Interface: Home, Servers, Profiles.
 4. Interface: Rules, Connections, Logs, Settings.
 5. System service and TUN.
-6. Package, documentation, and the full test pass.
+6. Package, updates, release script, documentation, and the full test pass.
 
 ## Testing
 
@@ -369,7 +451,18 @@ chiddify sends no telemetry and does not check for updates by itself.
 - By hand, as asked for by the owner: themes aurora and porcelain; `Super+t` while running;
   resizing; inside Zellij; over `cui-ssh`, and after disconnecting and
   reconnecting.
+- Updates: a changed package, changed `release.json`, wrong key, older version,
+  interrupted download and full disk must all be refused with the old version intact.
+- Connections: local VLESS servers in containers (REALITY, XHTTP, WebSocket, mKCP)
+  with the client in the VM, as in the prototype.
 - Every release note lists what could not be tested.
+
+## Documentation
+
+All of it lives in this repository. [owner] Design documents are in
+`docs/superpowers/specs`. Usage pages are written with the feature they describe,
+not before: install, first connection, links and subscriptions, rules, TUN and the
+service, updating, commands, troubleshooting, and releasing.
 
 ## Left to the builder
 
