@@ -12,8 +12,16 @@ chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
 **Status: early development.** The commands work in proxy mode. The full-screen
-interface, TUN mode, the installable package and updates are not there yet, so
-for now you build it yourself: see [Building](docs/building.md).
+interface, TUN mode and built-in updates are not there yet.
+
+## Install
+
+On Debian 13 (64-bit Intel or AMD), download the package from the
+[releases page](https://github.com/sepgh/chiddify/releases) and install it:
+
+    sudo apt install ./chiddify_*_amd64.deb
+
+If there is no release yet, [build it yourself](docs/building.md). Then:
 
     chiddify add 'https://example.com/your-subscription'
     chiddify up
@@ -24,7 +32,7 @@ for now you build it yourself: see [Building](docs/building.md).
 - [First connection](docs/first-connection.md)
 - [Links and subscriptions](docs/links-and-subscriptions.md)
 - [Commands and settings](docs/commands.md)
-- [Building and testing](docs/building.md)
+- [Building and testing](docs/building.md), [releasing](docs/releasing.md)
 - [Design](docs/superpowers/specs/2026-12-26-chiddify-design.md) and
   [prototype results](docs/prototype-results.md)
 

@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: chiddify
+Source: https://github.com/sepgh/chiddify
+
+Files: *
+Copyright: 2026 sepgh
+License: chiddify
+ The licence of chiddify has not been chosen yet. See
+ https://github.com/sepgh/chiddify
+
+Files: usr/lib/chiddify/*
+Copyright: the Hiddify project and the authors of the software it includes
+License: GPL-3.0
+ hiddify-core @CORE@ is a separate program, included unchanged as its project
+ published it. The full licence is in /usr/share/doc/chiddify/hiddify-core-LICENSE.md
+ .
+ Its source code: https://github.com/hiddify/hiddify-core/tree/v@CORE@

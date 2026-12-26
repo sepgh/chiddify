@@ -36,12 +36,19 @@ test address with its own name, which proves which one carried the traffic.
 - **New Xray servers refuse private addresses by default.** This only matters for
   test servers like ours.
 
+## Tested later, with the command-line version
+
+- Trojan, VMess, Shadowsocks, Hysteria2, TUIC, AnyTLS, and VLESS over gRPC and HTTPUpgrade.
+- TLS certificates (accepted without a check, as the links ask for), IPv6 to the server, and
+  UDP through every kind of server.
+- In the cui-linux VM: installing, reinstalling while connected and removing the package; a
+  damaged state file; a full disk; a network that goes away and returns; logging out with and
+  without lingering.
+
 ## Not tested
 
-- IPv6; the test network had none.
-- UDP other than DNS and mKCP.
 - An open SSH session that comes through the default route while TUN starts.
-- Servers other than VLESS, TLS certificates, gRPC and HTTPUpgrade connections.
-- Boot start, sleep and wake, or changing networks.
+- Boot start, sleep and wake, or changing to another network.
 - Real hardware, and a real server on the other side of the internet.
+- Configs that a provider encrypted for the Hiddify app; chiddify refuses them.
 - The interface itself, including Zellij, themes and `cui-ssh`.

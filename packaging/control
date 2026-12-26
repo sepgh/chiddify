@@ -1,0 +1,15 @@
+Package: chiddify
+Version: @VERSION@
+Architecture: amd64
+Maintainer: sepgh <sepgh@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.34), libgcc-s1, zlib1g, systemd, ca-certificates
+Section: net
+Priority: optional
+Homepage: https://github.com/sepgh/chiddify
+Description: Hiddify for CUI
+ A terminal client for proxy subscriptions. It imports the links and
+ subscriptions that other apps use, and keeps the connection running in
+ the background.
+ .
+ This package includes hiddify-core.

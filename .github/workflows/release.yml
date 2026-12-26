@@ -1,0 +1,80 @@
+# Tests everything, builds the package and creates a draft release. A person looks at the draft and
+# publishes it, which also creates the tag. See docs/releasing.md.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Only main, and only a new version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::Releases are made from main."; exit 1; }
+          version=$(scripts/version.sh)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "::error::v$version is already released. Raise the version in pom.xml first."
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  test:
+    needs: check
+    uses: ./.github/workflows/test.yml
+
+  draft:
+    needs: [check, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: .
+      - name: Write the checksum
+        run: sha256sum "chiddify_${VERSION}_amd64.deb" >SHA256SUMS
+      - name: Attest that this workflow built the package from this commit
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "*.deb"
+      - name: Create the draft
+        run: |
+          # An unpublished draft of the same version is replaced.
+          gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' | grep -qx "v$VERSION" &&
+            gh release delete "v$VERSION" --yes
+          cat >notes.md <<NOTES
+          Install on Debian 13 (64-bit Intel or AMD):
+
+              sudo apt install ./chiddify_${VERSION}_amd64.deb
+
+          Check first that GitHub built this file from this repository:
+
+              gh attestation verify chiddify_${VERSION}_amd64.deb --repo $GITHUB_REPOSITORY
+          NOTES
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "chiddify $VERSION" \
+            --notes-file notes.md --generate-notes "chiddify_${VERSION}_amd64.deb" SHA256SUMS

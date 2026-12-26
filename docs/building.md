@@ -7,8 +7,10 @@ checksummed GraalVM, and takes a few minutes the first time.
     cd chiddify
     scripts/fetch-core.sh        downloads the pinned hiddify-core into .core/
     scripts/build.sh             writes build/chiddify
+    scripts/package.sh           writes build/chiddify_VERSION_amd64.deb
 
-Until there is a package, tell chiddify where the core is, and put it on your path:
+Install the package with `sudo apt install ./build/chiddify_*_amd64.deb`. To use the program
+without installing it, tell it where the core is, and put it on your path:
 
     export CHIDDIFY_CORE="$PWD/.core/hiddify-core"
     install -D build/chiddify ~/.local/bin/chiddify
@@ -20,12 +22,19 @@ Until there is a package, tell chiddify where the core is, and put it on your pa
 The tests start real cores under a systemd unit of their own. Tests that need the core
 or a systemd session are skipped when it is missing.
 
-The end-to-end test uses two local VLESS servers and a second machine, such as the
-[cui-linux test VM](https://github.com/sepgh/cui-linux/blob/main/docs/testing.md).
-On the first machine, with an [Xray](https://github.com/XTLS/Xray-core) program:
+The end-to-end test uses local servers with VLESS (REALITY, XHTTP, WebSocket, mKCP, gRPC,
+HTTPUpgrade), Trojan, VMess, Shadowsocks, Hysteria2, TUIC and AnyTLS, over TCP and UDP. On
+one computer, wait for the line "ready" before you start the second command:
 
-    tests/e2e/servers.py ./xray /tmp/chiddify-servers 10.0.2.2
+    tests/e2e/fetch-xray.sh /tmp/xray
+    tests/e2e/servers.py /tmp/xray/xray .core/hiddify-core /tmp/servers 127.0.0.2 127.0.0.2
+    CHIDDIFY_CORE=$PWD/.core/hiddify-core tests/e2e/client.sh $PWD/build/chiddify 127.0.0.2
 
-On the second, where `10.0.2.2` is the first one's address:
+`tests/e2e/package.sh` installs, reinstalls and removes the package, with this test in between.
+It changes the system, so run it in a VM such as the
+[cui-linux test VM](https://github.com/sepgh/cui-linux/blob/main/docs/testing.md). There, the
+servers can stay on the first computer, started with `10.0.2.2` and without a last argument:
 
-    CHIDDIFY_CORE=~/core/hiddify-core ./client.sh ~/chiddify 10.0.2.2
+    ./package.sh chiddify_0.1.0_amd64.deb - 10.0.2.2
+
+GitHub runs all of this for every pull request, except for the VM.
