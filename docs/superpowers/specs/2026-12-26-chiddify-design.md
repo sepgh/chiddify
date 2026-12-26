@@ -1,7 +1,7 @@
 # chiddify design
 
-Slogan: Hiddify for CUI. Status: prototype done
-([results](../../prototype-results.md)); waiting for the owner's approval.
+Slogan: Hiddify for CUI. Status: approved by the
+owner on 2026-12-26, after the [prototype](../../prototype-results.md).
 
 Labels: **[owner]** was decided or asked for by the owner. **[proposed]** is a
 call made while writing this and can be changed. **[measured]** was observed in
@@ -157,7 +157,9 @@ logs and error messages never contain a full link.
 Servers from an encrypted config are locked: they can be used, tested and
 starred, but not viewed, edited, copied, shown as QR or exported.
 
-SIP008, WireGuard files and encrypted configs have not been tried yet. An
+One invalid link makes the core reject a whole list, so chiddify narrows it down
+and rejects only that link. The core cannot read SIP008, so chiddify converts it.
+WireGuard files work [measured]. Encrypted configs have not been tried yet. An
 `http(s)` address is treated as a subscription; an HTTP proxy is added through
 the form or as `phttp://`.
 
@@ -337,13 +339,10 @@ the proxy's exit address, not the user's own. From the source, they are also ask
 about the server's address. There is no off switch, and the `ipinfo_url` option
 only adds a site before the others [measured].
 
-**Open question for the owner:**
-
-- **Keep the official core (recommended).** Say this plainly in the README and
-  propose an off switch to the hiddify-core project.
-- **Build our own core without the lookups.** Private, but every core update
-  becomes our work, and configs that providers encrypt for Hiddify stop working,
-  because only the official build holds the key.
+Decided: use the official core, say this plainly in the README, and ask the
+hiddify-core project for an off switch. [owner] The alternative was our own core
+without the lookups. It would make every core update our work and lose configs
+that providers encrypt for Hiddify, because only the official build holds the key.
 
 chiddify itself sends no telemetry. Its only own request is the update check.
 
