@@ -1,0 +1,294 @@
+package io.github.sepgh.chiddify.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import io.github.sepgh.chiddify.Failure;
+import io.github.sepgh.chiddify.RealCore;
+import io.github.sepgh.chiddify.importer.CoreParser;
+import io.github.sepgh.chiddify.importer.Importer;
+import io.github.sepgh.chiddify.importer.Input;
+import io.github.sepgh.chiddify.importer.InputReader;
+import io.github.sepgh.chiddify.json.Json;
+import io.github.sepgh.chiddify.model.Profile;
+import io.github.sepgh.chiddify.model.Server;
+import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Paths;
+import io.github.sepgh.chiddify.store.Settings;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.ConcurrentHashMap;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Runs the real core. Its "servers" are a second core on this machine. */
+class CoreTest {
+    /** The one site the far server lets through. The core's delay test needs a real https site. */
+    static final String TEST_SITE = "www.gstatic.com";
+
+    @TempDir Path home;
+    Path binary;
+    Paths paths;
+    CoreService service;
+    Process far;
+    HttpServer web;
+    Settings settings;
+    State state;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        binary = RealCore.path();
+        paths = Paths.of(Map.of("HOME", home.toString()));
+        service = new CoreService(binary, paths, "chiddify-test-" + ProcessHandle.current().pid());
+        web = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        web.createContext("/", e -> {
+            e.sendResponseHeaders(204, -1);
+            e.close();
+        });
+        web.start();
+        settings = new Settings(freePort(), false, "1.1.1.1", "system",
+                "http://127.0.0.1:" + web.getAddress().getPort() + "/", "warn");
+        int port = freePort();
+        Path config = home.resolve("far.json");
+        Files.writeString(config, Json.write(Json.object("log", Json.object("level", "error"), "inbounds",
+                List.of(Json.object("type", "socks", "listen", "127.0.0.1", "listen_port", (long) port)), "outbounds",
+                List.of(Json.object("type", "direct", "tag", "d")), "route", Json.object("rules",
+                List.of(Json.object("ip_cidr", List.of("127.0.0.0/8"), "outbound", "d"),
+                        Json.object("domain", List.of(TEST_SITE), "outbound", "d"), Json.object("action", "reject"))))));
+        far = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        for (int i = 0; ; i++) {
+            try (java.net.Socket up = new java.net.Socket(InetAddress.getLoopbackAddress(), port)) {
+                break;
+            } catch (java.io.IOException e) {
+                assertTrue(i < 100 && far.isAlive(), "the far server did not start");
+                Thread.sleep(50);
+            }
+        }
+        Input.Entries links = (Input.Entries) InputReader.read("socks://127.0.0.1:" + port + "#works\nsocks://127.0.0.1:"
+                + freePort() + "#dead");
+        List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(links, "p", false).servers();
+        assertEquals(2, servers.size());
+        state = State.empty().withProfile(new Profile("p", "P", null, null, 0, true, servers, List.of(), null, null,
+                null, 0, 0, null));
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (web != null) {
+            web.stop(0);
+        }
+        if (far != null) {
+            far.destroyForcibly().waitFor();
+        }
+    }
+
+    static int freePort() throws Exception {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
+    }
+
+    String id(String name) {
+        return state.active().stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    void assumeSystemd() {
+        try {
+            service.running();
+        } catch (Failure e) {
+            assumeTrue(false, e.getMessage());
+        }
+    }
+
+    @Test
+    void startsSwitchesAndStops() throws Exception {
+        assumeSystemd();
+        assertTrue(service.running().isEmpty());
+        try {
+            CoreService.Running running = service.start(state.withSelected(id("works")).withMode("global"), settings);
+            assertEquals(settings.port(), running.proxyPort());
+            assertTrue(running.pid() > 0 && running.since() > 1_700_000_000L);
+            try (CoreApi api = new CoreApi(running.endpoint())) {
+                assertEquals(id("works"), api.current(CoreConfig.SELECT));
+                api.select(id("dead"));
+                assertEquals(id("dead"), api.current(CoreConfig.SELECT));
+                api.mode("rule");
+                api.speed();
+                assertEquals(0, api.totals().connections());
+                // The far server is not used in direct mode, and names still work.
+                api.mode("direct");
+                api.select(id("dead"));
+                for (String host : List.of("localhost", "127.0.0.1")) {
+                    assertEquals(204, throughProxy("http://" + host + ":" + web.getAddress().getPort() + "/"));
+                }
+            }
+            // A new start follows the saved choice, not what the core remembers.
+            service.stop();
+            running = service.start(state.withSelected(id("works")), settings);
+            try (CoreApi api = new CoreApi(running.endpoint())) {
+                assertEquals(id("works"), api.current(CoreConfig.SELECT));
+            }
+        } finally {
+            service.stop();
+        }
+        assertTrue(service.running().isEmpty());
+        assertFalse(Files.exists(paths.core().resolve("config.json")));
+        service.stop();
+    }
+
+    int throughProxy(String url) throws Exception {
+        // Without a proxy for localhost, HttpClient would go there by itself.
+        try (java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(), settings.port())) {
+            socket.setSoTimeout(5000);
+            socket.getOutputStream().write(("GET " + url + " HTTP/1.1\r\nHost: " + java.net.URI.create(url).getAuthority()
+                    + "\r\nConnection: close\r\n\r\n").getBytes());
+            String answer = new String(socket.getInputStream().readAllBytes());
+            return Integer.parseInt(answer.split(" ")[1]);
+        }
+    }
+
+    /** The core asks public sites where an outbound comes out. For the direct one that would tell them who the user is. */
+    @Test
+    void theCoreNeverLooksUpTheUsersOwnAddress() throws Exception {
+        for (String host : List.of("127.0.0.1", "localhost")) {
+            Settings loud = new Settings(settings.port(), false, "1.1.1.1", "system",
+                    "http://" + host + ":" + web.getAddress().getPort() + "/", "debug");
+            Path config = home.resolve("loud.json");
+            Path log = home.resolve("loud.log");
+            Files.writeString(config, Json.write(CoreConfig.build(state, loud, Endpoint.create(), null)));
+            Process core = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
+                    .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            try {
+                String text = "";
+                // By address the test works and lookups follow; by name the test itself fails.
+                String end = host.equals("localhost") ? "MONITORING result direct: failed" : "MONITORING IP of direct: unknown";
+                for (int i = 0; i < 150 && !text.contains(end); i++) {
+                    Thread.sleep(100);
+                    text = Files.readString(log);
+                }
+                assertTrue(text.contains(end), text);
+                assertTrue(text.lines().filter(l -> l.contains("Failed try") && !l.contains("socks5"))
+                        .allMatch(l -> l.contains("NXDOMAIN")), text);
+            } finally {
+                core.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    @Test
+    void aBusyPortIsExplained() throws Exception {
+        assumeSystemd();
+        try (ServerSocket busy = new ServerSocket(settings.port(), 1, InetAddress.getLoopbackAddress())) {
+            Failure failure = assertThrows(Failure.class, () -> service.start(state, settings));
+            assertTrue(failure.getMessage().contains("port " + busy.getLocalPort() + " is already used"));
+        }
+        assertTrue(service.running().isEmpty());
+    }
+
+    @Test
+    void testsWithoutAConnection() throws Exception {
+        try (java.net.Socket online = new java.net.Socket()) {
+            online.connect(new InetSocketAddress(TEST_SITE, 443), 5000);
+        } catch (java.io.IOException e) {
+            assumeTrue(false, "this test needs the internet");
+        }
+        Settings settings = Settings.DEFAULT;
+        Map<String, OptionalLong> results = new ConcurrentHashMap<>();
+        new Tester(binary, paths).test(state.active(), state, settings, Optional.empty(), (s, d) -> results.put(s.name(), d));
+        assertTrue(results.get("works").isPresent());
+        assertTrue(results.get("dead").isEmpty());
+        assertThrows(IllegalStateException.class, () -> new Tester(binary, paths).test(state.active(), state, settings,
+                Optional.empty(), (s, d) -> {
+                    throw new IllegalStateException("from the caller");
+                }));
+        assertEquals(0, ProcessHandle.current().children().filter(p -> p.pid() != far.pid()).count());
+        try (var files = Files.list(paths.core())) {
+            assertTrue(files.noneMatch(f -> f.getFileName().toString().startsWith(".new")));
+        }
+    }
+
+    @Test
+    void referencesBetweenServersAreKept() {
+        Input.Entries input = (Input.Entries) InputReader.read("""
+                {"outbounds":[{"type":"socks","tag":"a","server":"192.0.2.1","server_port":1080,"detour":"b"},
+                {"type":"socks","tag":"b","server":"192.0.2.2","server_port":1080}]}""");
+        List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(input, "p", false).servers();
+        State chained = State.empty().withProfile(state.profiles().getFirst().withServers(servers));
+        Map<String, Object> config = CoreConfig.build(chained, settings, Endpoint.create(), null);
+        Map<String, Object> a = Json.maps(config, "outbounds").get(3);
+        assertEquals(servers.get(1).id(), a.get("detour"));
+        assertNotEquals(a.get("tag"), a.get("detour"));
+        assertEquals(List.of(), Json.asList(config.get("inbounds")));
+    }
+
+    @Test
+    void noServers() {
+        assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null));
+    }
+
+    @Test
+    void manyAtOnce() throws Exception {
+        assumeSystemd();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            // Processes, because the lock is between processes.
+            String program = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+            Path file = home.resolve("servers.json");
+            Files.writeString(file, """
+                    {"outbounds":[{"type":"socks","tag":"s","server":"127.0.0.1","server_port":9}]}""");
+            Files.createDirectories(paths.settingsFile().getParent());
+            Files.writeString(paths.settingsFile(), "port = " + settings.port());
+            java.util.function.Function<List<String>, Integer> run = arguments -> {
+                try {
+                    List<String> command = new java.util.ArrayList<>(List.of(program, "-cp",
+                            System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                            "io.github.sepgh.chiddify.cli.Main"));
+                    command.addAll(arguments);
+                    ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true)
+                            .redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("many.log").toFile()));
+                    builder.environment().keySet().removeIf(k -> k.startsWith("XDG_") && !k.equals("XDG_RUNTIME_DIR"));
+                    builder.environment().putAll(Map.of("HOME", home.toString(), "CHIDDIFY_CORE", binary.toString(),
+                            "CHIDDIFY_UNIT", "chiddify-test-" + ProcessHandle.current().pid()));
+                    return builder.start().waitFor();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            assertEquals(0, run.apply(List.of("add", file.toString())), () -> read("many.log"));
+            var ups = java.util.stream.IntStream.range(0, 4).mapToObj(i -> pool.submit(() -> run.apply(List.of("up")))).toList();
+            for (var up : ups) {
+                assertEquals(0, up.get(), () -> read("many.log"));
+            }
+            // A crashed core counts as connected, and comes back.
+            long pid = service.running().orElseThrow().pid();
+            ProcessHandle.of(pid).orElseThrow().destroyForcibly();
+            Thread.sleep(300);
+            assertEquals(0, run.apply(List.of("status")), () -> read("many.log"));
+            assertNotEquals(pid, service.running().orElseThrow().pid());
+        } finally {
+            service.stop();
+        }
+    }
+
+    String read(String file) {
+        try {
+            return Files.readString(home.resolve(file));
+        } catch (java.io.IOException e) {
+            return e.toString();
+        }
+    }
+}

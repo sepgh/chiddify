@@ -1,7 +1,7 @@
 # chiddify design
 
-Slogan: Hiddify for CUI. Status: prototype done
-([results](../../prototype-results.md)); waiting for the owner's approval.
+Slogan: Hiddify for CUI. Status: approved by the
+owner on 2026-12-26, after the [prototype](../../prototype-results.md).
 
 Labels: **[owner]** was decided or asked for by the owner. **[proposed]** is a
 call made while writing this and can be changed. **[measured]** was observed in
@@ -157,7 +157,10 @@ logs and error messages never contain a full link.
 Servers from an encrypted config are locked: they can be used, tested and
 starred, but not viewed, edited, copied, shown as QR or exported.
 
-SIP008, WireGuard files and encrypted configs have not been tried yet. An
+The core puts a silent placeholder in the place of an invalid server, so chiddify
+runs one check that names them without connecting anywhere. It also downloads web
+addresses it finds inside a list, so chiddify takes those out first [measured]. The core cannot read SIP008, so chiddify converts it.
+WireGuard files work [measured]. Encrypted configs have not been tried yet. An
 `http(s)` address is treated as a subscription; an HTTP proxy is added through
 the form or as `phttp://`.
 
@@ -328,6 +331,17 @@ chiddify doctor
 `--version` everywhere. Exit codes: 0 success, 1 failure, 2 wrong usage, 3 not
 connected, 4 needs elevation.
 
+## Untrusted lists
+
+A subscription is written by a stranger. A sing-box list can name a program for the
+core to run (`tor` with `executable_path`), files to read (`private_key_path`,
+`certificate_path`) or a share of the user's network (`tailscale`), and the core
+acts on some of it as soon as chiddify checks the list [measured]. So chiddify has a
+list of allowed types and options, in `importer/Guard.java`, and refuses the rest
+before a core sees it. A new core version can bring new options, and they stay
+refused until someone adds them there. Settings that only describe the provider's
+idea of the user's computer, such as `bind_interface` and `listen_port`, are dropped.
+
 ## Privacy
 
 hiddify-core looks up the location of servers at public sites (ipapi.co,
@@ -337,13 +351,17 @@ the proxy's exit address, not the user's own. From the source, they are also ask
 about the server's address. There is no off switch, and the `ipinfo_url` option
 only adds a site before the others [measured].
 
-**Open question for the owner:**
+The core does the same for the `direct` outbound, without the proxy, which would
+show those sites the user's own address [measured]. chiddify prevents that: the
+`direct` outbound gets a resolver that knows no names, and a rule resolves names
+before user traffic reaches it. **Every rule that sends traffic to `direct` must
+have a `resolve` action before it, unless it only matches addresses.** A test
+watches the core's log for this.
 
-- **Keep the official core (recommended).** Say this plainly in the README and
-  propose an off switch to the hiddify-core project.
-- **Build our own core without the lookups.** Private, but every core update
-  becomes our work, and configs that providers encrypt for Hiddify stop working,
-  because only the official build holds the key.
+Decided: use the official core, say this plainly in the README, and ask the
+hiddify-core project for an off switch. [owner] The alternative was our own core
+without the lookups. It would make every core update our work and lose configs
+that providers encrypt for Hiddify, because only the official build holds the key.
 
 chiddify itself sends no telemetry. Its only own request is the update check.
 

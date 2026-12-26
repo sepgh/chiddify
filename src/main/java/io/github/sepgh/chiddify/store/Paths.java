@@ -1,0 +1,42 @@
+package io.github.sepgh.chiddify.store;
+
+import java.nio.file.Path;
+import java.util.Map;
+
+/** Where chiddify keeps its files, by the XDG base directory rules. */
+public record Paths(Path config, Path state, Path cache, Path runtime) {
+
+    public static Paths of(Map<String, String> env) {
+        Path home = Path.of(env.getOrDefault("HOME", System.getProperty("user.home")));
+        Path state = base(env, "XDG_STATE_HOME", home.resolve(".local/state"));
+        return new Paths(
+                base(env, "XDG_CONFIG_HOME", home.resolve(".config")),
+                state,
+                base(env, "XDG_CACHE_HOME", home.resolve(".cache")),
+                base(env, "XDG_RUNTIME_DIR", state.resolve("run")));
+    }
+
+    private static Path base(Map<String, String> env, String name, Path otherwise) {
+        String value = env.get(name);
+        // The specification says that a relative path must be ignored.
+        Path base = value == null || !value.startsWith("/") ? otherwise : Path.of(value);
+        return base.resolve("chiddify");
+    }
+
+    public Path settingsFile() {
+        return config.resolve("settings.conf");
+    }
+
+    public Path stateFile() {
+        return state.resolve("state.json");
+    }
+
+    public Path lockFile() {
+        return state.resolve("lock");
+    }
+
+    /** The running core's own directory: its config, cache and API address. */
+    public Path core() {
+        return state.resolve("core");
+    }
+}
