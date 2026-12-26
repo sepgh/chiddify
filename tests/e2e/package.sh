@@ -16,6 +16,12 @@ fi
 sudo apt-get install --yes --quiet "$deb" >/dev/null
 [[ $(command -v chiddify) == /usr/bin/chiddify ]]
 chiddify --version
+pin=$(sed -n 's/^core\.program\.sha256=//p' "$here/../../src/main/resources/chiddify.properties" 2>/dev/null || true)
+if [[ -n $pin ]]; then
+	echo "$pin  /usr/lib/chiddify/hiddify-core" | sha256sum --check
+fi
+# "doctor" also compares the installed core with the one this version was tested with.
+unset CHIDDIFY_CORE
 chiddify doctor
 
 if [[ $# -lt 3 ]]; then

@@ -67,7 +67,7 @@ class CommandsTest {
         assertTrue(out.contains("exit code 3"));
         assertTrue(out.lines().allMatch(l -> l.length() <= 100));
         assertEquals(0, run("--version"));
-        assertTrue(out.matches("chiddify \\d+\\.\\d+\\.\\d+\\n"), out);
+        assertTrue(out.matches("chiddify \\d+\\.\\d+\\.\\d+ with hiddify-core \\d+\\.\\d+\\.\\d+\\n"), out);
     }
 
     @Test
@@ -199,6 +199,28 @@ class CommandsTest {
             assertTrue(out.contains("Mine"));
         } finally {
             http.stop(0);
+        }
+    }
+
+    @Test
+    void onlyTheTestedCoreIsFine() throws Exception {
+        run("doctor", "--json");
+        assertEquals(true, Json.asMap(Json.asList(Json.parse(out)).getFirst()).get("ok"), out);
+
+        Path other = home.resolve("bin/hiddify-core");
+        Files.createDirectories(other.getParent());
+        Files.writeString(other, "#!/bin/sh\n");
+        other.toFile().setExecutable(true);
+        env.put("CHIDDIFY_CORE", other.toString());
+        assertEquals(1, run("doctor", "--json"));
+        assertTrue(out.contains("is not the hiddify-core"), out);
+
+        // One that happens to be on the path is never used.
+        env.remove("CHIDDIFY_CORE");
+        env.put("PATH", other.getParent().toString());
+        if (Files.notExists(Path.of("/usr/lib/chiddify/hiddify-core"))) {
+            assertEquals(1, run("add", link("a", "x")));
+            assertTrue(err.contains("reinstall chiddify"), err);
         }
     }
 }

@@ -62,7 +62,7 @@ public final class Main {
                 return 0;
             }
             if (args.getFirst().equals("--version")) {
-                out.println("chiddify " + Version.CURRENT);
+                out.println("chiddify " + Version.CURRENT + " with hiddify-core " + Version.CORE);
                 return 0;
             }
             String noColour = env.get("NO_COLOR");

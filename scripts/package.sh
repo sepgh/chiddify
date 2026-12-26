@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # Build build/chiddify_VERSION_amd64.deb from build/chiddify and .core/. Needs podman.
-# Run scripts/fetch-core.sh and scripts/build.sh first.
+# Run scripts/build.sh first. The package always holds the pinned core, which is checked here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version=$(scripts/version.sh)
-core=$(<.core/VERSION)
+core=$(sed -n "s/^core\.version=//p" src/main/resources/chiddify.properties)
 deb=chiddify_${version}_amd64.deb
 root=build/package
 [[ -x build/chiddify ]] || { echo "build/chiddify is missing; run scripts/build.sh" >&2; exit 1; }
+
+scripts/fetch-core.sh
+[[ $(build/chiddify --version) == "chiddify $version with hiddify-core $core" ]] || {
+	echo "build/chiddify is not this version; run scripts/build.sh" >&2
+	exit 1
+}
 
 rm -rf "$root"
 install -D -m 755 build/chiddify "$root/usr/bin/chiddify"
@@ -21,7 +27,7 @@ for page in first-connection links-and-subscriptions commands; do
 done
 size=$(du -sk "$root" | cut -f1)
 mkdir "$root/DEBIAN"
-sed "s/@VERSION@/$version/; s/@SIZE@/$size/" packaging/control >"$root/DEBIAN/control"
+sed "s/@VERSION@/$version/; s/@SIZE@/$size/; s/@CORE@/$core/" packaging/control >"$root/DEBIAN/control"
 find "$root" -type d -exec chmod 755 {} +
 chmod 644 "$root/usr/share/doc/chiddify/copyright" "$root/DEBIAN/control"
 

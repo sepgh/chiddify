@@ -7,7 +7,8 @@ A terminal client for proxy subscriptions, built for
 subscriptions that other apps use, and keeps the connection running in the
 background.
 
-It runs [hiddify-core](https://github.com/hiddify/hiddify-core) underneath.
+It runs [hiddify-core](https://github.com/hiddify/hiddify-core) underneath, which is
+part of the package: each version of chiddify comes with the core it was tested with.
 chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
