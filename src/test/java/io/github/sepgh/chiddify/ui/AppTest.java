@@ -314,10 +314,11 @@ class AppTest {
     @Test
     void logs() {
         LogsScreen logs = new LogsScreen(app);
-        logs.add(List.of("INFO[0001] started", "ERROR[0002] dial failed", LogsScreen.clean("\u001b[33mWARN\u001b[0m[0003] slow")));
-        assertEquals(3, texts(logs).size());
+        logs.add(List.of("INFO[0001] started", "ERROR[0002] dial failed", LogsScreen.clean("\u001b[33mWARN\u001b[0m[0003] slow"),
+                "2026/12/27 12:54:58.1 [Debug] kcp: closing", "2026/12/27 12:54:58.1 [Warning] kcp: lost"));
+        assertEquals(5, texts(logs).size());
         press(logs, "v");
-        assertEquals(2, texts(logs).size());
+        assertEquals(3, texts(logs).size());
         press(logs, "v");
         assertTrue(texts(logs).getFirst().contains("dial failed"));
         press(logs, "Y");

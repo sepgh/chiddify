@@ -111,11 +111,11 @@ public final class CoreApi implements AutoCloseable {
             }
             String host = Json.string(about, "host", "");
             List<?> chain = c.get("chains") instanceof List<?> l ? l : List.of();
-            // Sites and programs choose these texts.
+            // Sites and programs choose these texts. The core writes the user behind the program.
             all.add(new Connection(Json.string(c, "id", ""),
                     Text.name(host.isEmpty() ? Json.string(about, "destinationIP", "") : host),
                     Long.parseLong("0" + Json.string(about, "destinationPort", "").replaceAll("\\D", "")), Json.string(about, "network", ""),
-                    Text.name(Json.string(about, "processPath", "").replaceFirst("^.*/", "")),
+                    Text.name(Json.string(about, "processPath", "").replaceFirst(" \\([^()]*\\)$", "").replaceFirst("^.*/", "")),
                     chain.isEmpty() ? "" : String.valueOf(chain.getFirst()), Json.number(c, "upload", 0),
                     Json.number(c, "download", 0), Json.string(c, "start", "")));
         }

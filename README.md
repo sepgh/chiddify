@@ -12,8 +12,8 @@ part of the package: each version of chiddify comes with the core it was tested 
 chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
-**Status: early development.** The commands work in proxy mode. The full-screen
-interface and TUN mode are not there yet.
+**Status: early development.** The interface and the commands work in proxy mode.
+TUN mode is not there yet.
 
 ![chiddify connected, on the cui-linux home screen](docs/screenshots/home.png)
 
@@ -25,6 +25,10 @@ On Debian 13 (64-bit Intel or AMD), download the package from the
     sudo apt install ./chiddify_*_amd64.deb
 
 If there is no release yet, [build it yourself](docs/building.md). Then:
+
+    chiddify
+
+Paste your subscription link, press Enter, then `Space` to connect. Everything also works as a command:
 
     chiddify add 'https://example.com/your-subscription'
     chiddify up
@@ -45,6 +49,7 @@ chiddify 0.1.0 in cui-linux, with demo servers.
 ## Documentation
 
 - [First connection](docs/first-connection.md)
+- [The interface](docs/interface.md), with your own rules
 - [Links and subscriptions](docs/links-and-subscriptions.md)
 - [Commands and settings](docs/commands.md)
 - [Building and testing](docs/building.md), [releasing](docs/releasing.md)

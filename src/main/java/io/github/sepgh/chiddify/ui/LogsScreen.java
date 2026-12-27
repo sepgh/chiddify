@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
 /** What the core writes. Read only after somebody looked at this screen. */
 final class LogsScreen implements Screen {
     private static final int MOST = 2000;
-    private static final Pattern LEVEL = Pattern.compile("^(TRACE|DEBUG|INFO|WARN|ERROR|FATAL|PANIC)\\b.*");
+    private static final Pattern LEVEL = Pattern.compile(
+            "^(?:[0-9/]+ [0-9:.]+ \\[)?(TRACE|DEBUG|INFO|WARN|ERROR|FATAL|PANIC)(?:ING)?\\b.*", Pattern.CASE_INSENSITIVE);
     private static final List<String> LEVELS = List.of("all", "warnings", "errors");
 
     private final App app;
@@ -93,7 +94,7 @@ final class LogsScreen implements Screen {
 
     private static int level(String line) {
         Matcher matcher = LEVEL.matcher(line);
-        return !matcher.matches() ? 0 : switch (matcher.group(1)) {
+        return !matcher.matches() ? 0 : switch (matcher.group(1).toUpperCase(Locale.ROOT)) {
             case "WARN" -> 1;
             case "ERROR", "FATAL", "PANIC" -> 2;
             default -> 0;

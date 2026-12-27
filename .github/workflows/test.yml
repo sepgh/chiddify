@@ -29,7 +29,7 @@ jobs:
       - name: Check the scripts
         run: |
           shellcheck scripts/*.sh tests/e2e/*.sh
-          python3 -m py_compile tests/e2e/servers.py
+          python3 -m py_compile tests/e2e/servers.py tests/e2e/terminal.py
       - run: scripts/fetch-core.sh
       - name: Start a systemd user session
         run: tests/e2e/user-session.sh
@@ -67,6 +67,10 @@ jobs:
         with:
           name: package
           path: build
+      - name: Run the interface in a pseudo-terminal
+        run: |
+          dpkg-deb --extract build/*.deb "$RUNNER_TEMP/program"
+          tests/e2e/terminal.py "$RUNNER_TEMP/program/usr/bin/chiddify"
       - run: tests/e2e/fetch-xray.sh "$RUNNER_TEMP/xray"
       - name: Start a systemd user session
         run: tests/e2e/user-session.sh

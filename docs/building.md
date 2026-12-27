@@ -35,12 +35,15 @@ It changes the system, so run it in a VM such as the
 [cui-linux test VM](https://github.com/sepgh/cui-linux/blob/main/docs/testing.md). There, the
 servers can stay on the first computer, started with `10.0.2.2` and without a last argument:
 
-    ./package.sh chiddify_0.1.0_amd64.deb - 10.0.2.2
+    ./package.sh chiddify_0.2.0_amd64.deb - 10.0.2.2
 
 `tests/e2e/update.sh` installs a copy of the package that trusts a key made for the test, updates it
 from a releases page on the same computer, offers it changed files, and returns to the first
 version. It changes the system too, and needs only the package:
 
-    tests/e2e/update.sh build/chiddify_0.1.0_amd64.deb
+    tests/e2e/update.sh build/chiddify_0.2.0_amd64.deb
+
+`tests/e2e/terminal.py build/chiddify` runs the interface in a pseudo-terminal. It checks the start time,
+memory and idle CPU, and that the terminal is as before after every way to end. It changes nothing.
 
 GitHub runs all of this for every pull request, except for the VM.

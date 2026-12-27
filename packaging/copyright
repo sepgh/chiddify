@@ -23,6 +23,13 @@ License: MIT
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
+Files: usr/bin/chiddify
+Copyright: 2026 sepgh
+ TamboUI Contributors
+License: MIT
+Comment: The program includes TamboUI (https://github.com/tamboui/tamboui), under the
+ same licence.
+
 Files: usr/lib/chiddify/*
 Copyright: the Hiddify project and the authors of the software it includes
 License: GPL-3.0
