@@ -39,12 +39,12 @@ you agree. `chiddify update --rollback` returns to the version before.
 
 ## Screenshots
 
-chiddify 0.1.0 in cui-linux, with demo servers.
+chiddify 0.2.0 in cui-linux, with demo servers. It uses the colours of your terminal.
 
 | | |
 |---|---|
-| ![Adding a subscription and connecting](docs/screenshots/connect.png) Add a subscription and connect | ![Testing and listing servers](docs/screenshots/servers.png) Test and list servers |
-| ![The self-check and an update check](docs/screenshots/update.png) Self-check and updates | |
+| ![The list of servers](docs/screenshots/servers.png) Find, test and choose servers | ![Your own rules](docs/screenshots/rules.png) Your own rules |
+| ![The commands](docs/screenshots/connect.png) The same with commands | ![The self-check and an update check](docs/screenshots/update.png) Self-check and updates |
 
 ## Documentation
 
