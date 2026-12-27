@@ -17,22 +17,33 @@ read -r draft commit < <(gh release view "v$version" --repo "$repo" --json isDra
 [[ $draft == true ]] || { echo "v$version is published already; a published release is not changed" >&2; exit 1; }
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "the draft does not name its commit" >&2; exit 1; }
 
+# GitHub must not decide what gets signed: only commits that are in this computer's main already.
+git merge-base --is-ancestor "$commit" main 2>/dev/null || {
+	echo "commit $commit is not in your main; look at what is new, then: git fetch && git log -p main..origin/main && git switch main && git merge --ff-only origin/main" >&2
+	exit 1
+}
+previous=$(git tag --list 'v*' --sort=-version:refname --merged "$commit" | grep -v -x "v$version" | head -1 || true)
+echo "== changes in v$version since ${previous:-the beginning}"
+git --no-pager log --oneline --no-merges "${previous:+$previous..}$commit"
+
 echo "== the package comes from the release workflow, from commit ${commit:0:7} on main"
 gh release download "v$version" --repo "$repo" --dir "$work" --pattern "$deb"
 gh attestation verify "$work/$deb" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
 	--source-ref refs/heads/main --source-digest "$commit" >/dev/null
 
 echo "== sign"
-git fetch --quiet origin main
-git merge-base --is-ancestor "$commit" origin/main
 git show "$commit:src/main/resources/chiddify.properties" >"$work/pins"
 git show "$commit:CHANGELOG.md" >"$work/changelog"
 git show "$commit:pom.xml" | grep -q "<version>$version</version>"
 public=$(openssl pkey -in "$key" -pubout -outform DER | base64 --wrap=0)
-grep -q -x -F -e "update.key=$public" -e "update.spare.key=$public" "$work/pins" || {
-	echo "chiddify $version does not know this key" >&2
-	exit 1
-}
+# Installed copies must know the key, and so must this version, for the update after it.
+for known in ${previous:+"$previous"} "$commit"; do
+	git show "$known:src/main/resources/chiddify.properties" |
+		grep -q -x -F -e "update.key=$public" -e "update.spare.key=$public" || {
+		echo "chiddify at $known does not know this key" >&2
+		exit 1
+	}
+done
 scripts/changes.sh "$version" "$work/changelog" >"$work/notes"
 core=$(sed -n 's/^core\.version=//p' "$work/pins")
 scripts/describe.sh "$work" "$version" "$core" "$work/notes" "$key"

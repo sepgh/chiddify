@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import sun.misc.Signal;
+import sun.misc.SignalHandler;
 
 /**
  * {@code chiddify update}. The user's part looks, checks, asks and downloads. Only the last step runs as root: the
@@ -114,7 +116,7 @@ final class UpdateCommand {
         Path directory = paths.updates();
         try {
             SafeFiles.directory(directory);
-            clear(directory, List.of(release.packageName()));
+            clear(directory, List.of(release.packageName(), Release.packageName(Version.CURRENT)));
             if (!installer.keepsCurrent()) {
                 keepCurrent(releases, directory);
             }
@@ -122,7 +124,14 @@ final class UpdateCommand {
         } catch (IOException e) {
             throw new Failure("cannot write to " + directory + ": " + e.getMessage());
         }
-        asRoot("install", directory.toString(), release.version());
+        try {
+            asRoot("install", directory.toString(), release.version());
+        } catch (Failure e) {
+            if (e.exitCode() != Failure.NEEDS_ELEVATION) {
+                clear(directory, List.of());
+            }
+            throw e;
+        }
         clear(directory, List.of());
         done(release.version());
         return 0;
@@ -145,8 +154,11 @@ final class UpdateCommand {
 
     private void download(ReleaseSite releases, Release release, Path directory) throws IOException {
         int all = (int) (release.size() / 1_000_000) + 1;
-        releases.download(release, directory, n -> out.progress((int) (n / 1_000_000), all, "MB"));
-        out.progress(all, all, "MB");
+        try {
+            releases.download(release, directory, n -> out.progress((int) (n / 1_000_000), all, "MB"));
+        } finally {
+            out.progress(all, all, "MB");
+        }
         Installer.describe(release, directory);
     }
 
@@ -197,10 +209,16 @@ final class UpdateCommand {
         }
         command.addAll(List.of(PROGRAM, AS_ROOT));
         command.addAll(List.of(what));
+        // Ctrl-C belongs to sudo's question now. After that, the root part ignores it.
+        Signal.handle(new Signal("INT"), signal -> { });
         try {
             int code = new ProcessBuilder(command).inheritIO().start().waitFor();
             if (code == ROOT_FAILED) {
                 throw new Failure("chiddify was not changed as asked; the reason is above");
+            }
+            if (code > 1) {
+                throw new Failure("the installation was interrupted (" + code + "). Try again; if that fails, repair it with:"
+                        + " sudo dpkg --configure -a");
             }
             if (code != 0) {
                 throw new Failure(Failure.NEEDS_ELEVATION, "nothing was changed: sudo did not allow it");
@@ -218,6 +236,10 @@ final class UpdateCommand {
         if (!root()) {
             throw new Failure(Failure.USAGE, "this is a part of: chiddify update");
         }
+        // Half a package is worse than a late answer to Ctrl-C or to a closed terminal. apt inherits this.
+        Signal.handle(new Signal("INT"), SignalHandler.SIG_IGN);
+        Signal.handle(new Signal("HUP"), SignalHandler.SIG_IGN);
+        out.note("Installing. This waits up to a minute when another program is installing packages.");
         try {
             if (what.size() == 3 && what.getFirst().equals("install")) {
                 installer.install(Path.of(what.get(1)), what.get(2));

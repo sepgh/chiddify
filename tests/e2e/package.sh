@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 deb=$(realpath "$1") xray=$2 host=${3:-127.0.0.2}
 export XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}
 
-if dpkg-query --show chiddify >/dev/null 2>&1; then
+if [[ $(dpkg-query --show --showformat='${db:Status-Status}' chiddify 2>/dev/null) == installed ]]; then
 	echo "chiddify is already installed here; remove it first" >&2
 	exit 1
 fi

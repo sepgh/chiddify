@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One release, as its signed description says. An instance only exists when the signature was right.
+ * One release, as its signed description says.
  *
  * @param json the signed text
  * @param signature its Ed25519 signature
@@ -31,6 +31,11 @@ public record Release(String version, String date, String core, String notes, lo
         if (keys.stream().noneMatch(key -> signs(key, json, signature))) {
             throw new Failure("the release is not signed by chiddify's owner, so it is not used");
         }
+        return read(json, signature);
+    }
+
+    /** Reads a description that was verified before, and that only root could change since. */
+    static Release read(byte[] json, byte[] signature) {
         try {
             Map<String, Object> fields = Json.parseObject(new String(json, StandardCharsets.UTF_8));
             if (Json.number(fields, "format", 0) != FORMAT) {
@@ -54,6 +59,10 @@ public record Release(String version, String date, String core, String notes, lo
     }
 
     public String packageName() {
+        return packageName(version);
+    }
+
+    public static String packageName(String version) {
         return "chiddify_" + version + "_amd64.deb";
     }
 

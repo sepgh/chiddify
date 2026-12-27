@@ -14,7 +14,7 @@ final class SystemApt implements Installer.Apt {
     @Override
     public boolean install(Path file, String version, boolean older) {
         List<String> command = new ArrayList<>(List.of("/usr/bin/apt-get", "install", "--yes", "-qq", "--no-remove",
-                "-o", "DPkg::Lock::Timeout=60", "-o", "Dpkg::Use-Pty=0", "-o", "APT::Sandbox::User=root"));
+                "-o", "DPkg::Lock::Timeout=60", "-o", "APT::Sandbox::User=root"));
         if (older) {
             command.add("--allow-downgrades");
         }
@@ -22,7 +22,12 @@ final class SystemApt implements Installer.Apt {
         try {
             int code = clean(new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.INHERIT)
                     .redirectError(ProcessBuilder.Redirect.INHERIT)).start().waitFor();
-            return code == 0 && version.equals(installed());
+            boolean installed = version.equals(installed());
+            if (installed && code != 0) {
+                // apt also fails when some other package on this system is broken.
+                System.err.println("chiddify is installed, but apt reported a problem with another package; see above");
+            }
+            return installed;
         } catch (IOException e) {
             throw new Failure("cannot run apt-get: " + e.getMessage());
         } catch (InterruptedException e) {

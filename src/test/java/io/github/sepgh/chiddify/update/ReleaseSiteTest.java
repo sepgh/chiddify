@@ -3,6 +3,7 @@ package io.github.sepgh.chiddify.update;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.sepgh.chiddify.Failure;
@@ -131,8 +132,39 @@ class ReleaseSiteTest {
         });
         ReleaseSite hasty = new ReleaseSite(releases.url, releases.keys, null, Duration.ofMillis(300));
         assertTrue(message(() -> hasty.download(release, work, n -> { })).contains("stopped answering"));
+        releases.http.createContext("/r/download/v7.0.0/release.json", exchange -> {
+            exchange.sendResponseHeaders(200, 1000);
+            for (int i = 0; i < 1000; i++) {
+                exchange.getResponseBody().write(' ');
+                exchange.getResponseBody().flush();
+                sleep(20);
+            }
+        });
+        assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> assertTrue(message(() -> hasty.version("7.0.0")).contains("stopped answering")));
         ReleaseSite proxied = new ReleaseSite(releases.url, releases.keys, new InetSocketAddress("127.0.0.1", 1));
         assertTrue(message(proxied::newest).contains("cannot reach the site through the connection"));
+    }
+
+    @Test
+    void aBrokenTransferHasAReason() throws IOException {
+        Release release = releases.publish("1.2.3");
+        releases.http.createContext("/r/download/v1.2.3/" + release.packageName(), exchange -> {
+            exchange.sendResponseHeaders(200, release.size());
+            exchange.getResponseBody().write(new byte[1000]);
+            exchange.getResponseBody().flush();
+            throw new IOException("the server fell over");
+        });
+        assertEquals("cannot download the package: the transfer broke off",
+                message(() -> site.download(release, work, n -> { })));
+    }
+
+    private static void sleep(long milliseconds) {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test

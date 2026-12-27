@@ -15,8 +15,10 @@ GitHub builds releases. A person starts one, signs it and publishes it.
 
        scripts/sign-release.sh VERSION
 
-   This checks that the workflow built the package from a commit on `main`, and adds
-   `release.json` and `release.json.sig` to the draft.
+   This only accepts a commit that is in the `main` of your own copy, so that someone who takes
+   over the GitHub account cannot get anything signed: look at what is new before you merge it
+   there. It lists the changes, checks that the workflow built the package from that commit, and
+   adds `release.json` and `release.json.sig` to the draft.
 5. Open the draft on the [releases page](https://github.com/sepgh/chiddify/releases) and press
    **Publish release**. This creates the tag, and `chiddify update` finds the release from then
    on. To stop instead, delete the draft.
@@ -53,8 +55,11 @@ Move `spare.pem` to a place that is not this computer, such as a USB stick, and 
 `update.pem` as well. They have no password; `openssl pkey -aes256 -in update.pem -out new.pem`
 makes a copy that has one.
 
-- **The first key is lost:** sign with the spare (`CHIDDIFY_RELEASE_KEY=/path/spare.pem`). That
-  release should also contain a new pair of public keys.
+- **The first key is lost:** make a new one, put its public half in place of `update.key`, and leave
+  `update.spare.key` as it is. Sign that release with the spare
+  (`CHIDDIFY_RELEASE_KEY=/path/spare.pem`), which is the only key that installed copies still
+  accept. Releases after it can use the new key, for everyone who has that version. The script
+  refuses a key that the previous release does not know.
 - **The first key is stolen:** the same, at once. Copies that have not updated yet still trust the
   stolen key, so tell users about it.
 - **Both are lost:** users have to install the next version by hand.

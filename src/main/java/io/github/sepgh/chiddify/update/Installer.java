@@ -47,9 +47,22 @@ public final class Installer {
         this.apt = apt;
     }
 
-    /** Whether the installed version's package is kept, which a later rollback needs. */
+    /** Whether the installed version's package is kept and whole, which a later rollback needs. */
     public boolean keepsCurrent() {
-        return versions().contains(current);
+        return whole(current);
+    }
+
+    private boolean whole(String version) {
+        Path place = store.resolve(version);
+        try {
+            Release release = Release.read(small(place.resolve(version + ".json")), new byte[0]);
+            try (InputStream in = Files.newInputStream(place.resolve(release.packageName()))) {
+                return release.version().equals(version) && release.sha256()
+                        .equals(Checksum.copy(in, OutputStream.nullOutputStream(), release.size()));
+            }
+        } catch (IOException | Failure e) {
+            return false;
+        }
     }
 
     /** The version that {@link #rollback} returns to. */
@@ -84,6 +97,12 @@ public final class Installer {
             throw new Failure("chiddify " + current + " is installed, and an update never goes back");
         }
         exclusively(() -> {
+            // An interrupted update left these behind. They never ran, so nobody wants to return to them.
+            for (String newer : versions()) {
+                if (Version.compare(newer, current) > 0) {
+                    delete(store.resolve(newer));
+                }
+            }
             if (!keepsCurrent() && Files.exists(from.resolve(current + ".json"))) {
                 keep(from, current);
             }
@@ -100,8 +119,11 @@ public final class Installer {
     public void rollback() {
         exclusively(() -> {
             String version = previous().orElseThrow(() -> new Failure("no earlier version is kept here"));
-            // Checked once more: the disk may have changed it.
-            Path file = keep(store.resolve(version), version);
+            // Its signature was checked when it came here. The key may have been replaced since then.
+            if (!whole(version)) {
+                throw new Failure("the kept package of " + version + " is damaged; install that version by hand");
+            }
+            Path file = store.resolve(version).resolve(Release.packageName(version));
             if (!apt.install(file, version, true)) {
                 throw new Failure("the earlier package was not installed; see the messages above");
             }
@@ -153,13 +175,22 @@ public final class Installer {
         try (Stream<Path> files = Files.list(copy)) {
             for (Path file : files.toList()) {
                 Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+                save(file);
             }
         }
         Files.setPosixFilePermissions(copy, PosixFilePermissions.fromString("rwxr-xr-x"));
         Path place = store.resolve(version);
         delete(place);
         Files.move(copy, place);
+        save(store);
         return place.resolve(release.packageName());
+    }
+
+    /** Makes sure that a file or directory survives a power loss. */
+    private static void save(Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            channel.force(true);
+        }
     }
 
     private static byte[] small(Path file) throws IOException {

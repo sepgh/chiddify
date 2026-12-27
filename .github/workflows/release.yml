@@ -36,7 +36,8 @@ jobs:
             exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          { echo "changes<<END_OF_CHANGES"; scripts/changes.sh "$version"; echo "END_OF_CHANGES"; } >>"$GITHUB_OUTPUT"
+          end=$(openssl rand -hex 16)
+          { echo "changes<<$end"; scripts/changes.sh "$version"; echo "$end"; } >>"$GITHUB_OUTPUT"
           sed -n 's/^core\.version=/core=/p' src/main/resources/chiddify.properties >>"$GITHUB_OUTPUT"
 
   test:

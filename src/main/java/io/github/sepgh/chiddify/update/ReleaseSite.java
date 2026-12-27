@@ -24,6 +24,8 @@ import java.util.function.LongConsumer;
 /** The releases page: finds, checks and downloads releases. */
 public final class ReleaseSite {
     private static final int LARGEST_TEXT = 256 * 1024;
+    /** A text must be here after this many times the patience, however steadily it trickles in. */
+    private static final int TEXT_PATIENCE = 2;
 
     private final String url;
     private final List<String> keys;
@@ -77,7 +79,8 @@ public final class ReleaseSite {
             try (HttpClient client = client(); OutputStream out = Files.newOutputStream(partial)) {
                 String[] result = new String[1];
                 boolean found = get(client, "/download/v" + release.version() + "/" + release.packageName(),
-                        in -> result[0] = Checksum.copy(in, out, release.size()), progress);
+                        in -> result[0] = Checksum.copy(in, out, release.size()), progress,
+                        Long.MAX_VALUE);
                 if (!found) {
                     throw new Failure("the release has no package");
                 }
@@ -109,7 +112,7 @@ public final class ReleaseSite {
                 if (text.size() > LARGEST_TEXT) {
                     throw new IOException("the answer is too large");
                 }
-            }, n -> { });
+            }, n -> { }, TEXT_PATIENCE);
             return found ? Optional.of(text.toByteArray()) : Optional.empty();
         } catch (IOException e) {
             throw new Failure("cannot look for a new version: " + reason(e));
@@ -121,7 +124,8 @@ public final class ReleaseSite {
     }
 
     /** @return false when the site does not have this file */
-    private boolean get(HttpClient client, String place, Reader reader, LongConsumer progress) throws IOException {
+    private boolean get(HttpClient client, String place, Reader reader, LongConsumer progress, long rounds)
+            throws IOException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url + place)).timeout(Duration.ofSeconds(30))
                 .header("User-Agent", "chiddify").build();
         HttpResponse<InputStream> response;
@@ -139,11 +143,11 @@ public final class ReleaseSite {
                 throw new IOException("the site answered with error " + response.statusCode());
             }
             Watched watched = new Watched(body, progress);
-            Thread clock = Thread.ofVirtual().start(() -> watched.closeWhenSilent(patience));
+            Thread clock = Thread.ofVirtual().start(() -> watched.closeWhenSlow(patience, rounds));
             try {
                 reader.read(watched);
             } catch (IOException e) {
-                throw watched.silent ? new IOException("the site stopped answering") : e;
+                throw watched.silent ? new IOException("the site stopped answering") : watched.broken ? new IOException() : e;
             } finally {
                 clock.interrupt();
             }
@@ -158,6 +162,7 @@ public final class ReleaseSite {
         private final LongConsumer progress;
         private final AtomicLong received = new AtomicLong();
         private volatile boolean silent;
+        private boolean broken;
 
         Watched(InputStream in, LongConsumer progress) {
             super(in);
@@ -172,20 +177,26 @@ public final class ReleaseSite {
 
         @Override
         public int read(byte[] to, int from, int length) throws IOException {
-            int n = in.read(to, from, length);
+            int n;
+            try {
+                n = in.read(to, from, length);
+            } catch (IOException e) {
+                broken = true;
+                throw e;
+            }
             if (n > 0) {
                 progress.accept(received.addAndGet(n));
             }
             return n;
         }
 
-        void closeWhenSilent(Duration patience) {
+        void closeWhenSlow(Duration patience, long rounds) {
             try {
-                long before;
-                do {
+                long before = -1;
+                for (long i = 0; i < rounds && received.get() != before; i++) {
                     before = received.get();
                     Thread.sleep(patience);
-                } while (received.get() != before);
+                }
                 silent = true;
                 in.close();
             } catch (InterruptedException | IOException e) {

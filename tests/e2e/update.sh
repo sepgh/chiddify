@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 deb=$(realpath "$1")
 describe=$here/describe.sh
 [[ -x $describe ]] || describe=$here/../../scripts/describe.sh
-if dpkg-query --show chiddify >/dev/null 2>&1; then
+if [[ $(dpkg-query --show --showformat='${db:Status-Status}' chiddify 2>/dev/null) == installed ]]; then
 	echo "chiddify is already installed here; remove it first" >&2
 	exit 1
 fi
@@ -22,6 +22,7 @@ server=
 # shellcheck disable=SC2317,SC2329 # used by trap
 cleanup() {
 	chiddify down >/dev/null 2>&1 || true
+	sudo dpkg --purge --force-remove-reinstreq chiddify-test-broken >/dev/null 2>&1 || true
 	[[ -z $server ]] || kill "$server" 2>/dev/null || true
 	rm -rf "$work"
 }
@@ -123,17 +124,43 @@ refused "a package swapped before the root part" 5 "not the one that was signed"
 refused "the root part without root" 2 "this is a part of" chiddify update-as-root install "$work/swapped" "$new"
 refused "nothing to return to" 1 "no earlier version" chiddify update --rollback --yes
 
-echo "== update through the connection, and answer the question"
+# apt reports a failure at every installation while some other package is broken.
+mkdir -p "$work/broken/DEBIAN"
+printf 'Package: chiddify-test-broken\nVersion: 1\nArchitecture: all\nMaintainer: test <test@example.com>\nDescription: broken\n' \
+	>"$work/broken/DEBIAN/control"
+printf '#!/bin/sh\nexit 1\n' >"$work/broken/DEBIAN/postinst"
+chmod 755 "$work/broken/DEBIAN" "$work/broken/DEBIAN/postinst"
+dpkg-deb --root-owner-group --build "$work/broken" "$work/broken.deb" >/dev/null
+sudo dpkg --install "$work/broken.deb" >/dev/null 2>&1 || true
+
+echo "== update through the connection, answer the question, and press Ctrl-C while it installs"
 chiddify add 'vless://11111111-2222-3333-4444-555555555555@127.0.0.2:9?security=none&type=tcp#none' >/dev/null
 chiddify mode direct >/dev/null
 chiddify up >/dev/null
 core=$(systemctl --user show "$CHIDDIFY_UNIT" -p MainPID --value)
-printf 'y\n' | script --quiet --return --command "chiddify update" /dev/null >"$work/output" || {
-	cat "$work/output"
-	fail "update"
-}
+python3 -I - "$work/output" <<'PY' || { cat "$work/output"; fail "update"; }
+import os, pty, sys
+child, terminal = pty.fork()
+if child == 0:
+    os.execvp("chiddify", ["chiddify", "update"])
+seen, waiting = b"", [(b"[y/N]", b"y\n"), (b"Unpacking chiddify", b"\x03")]
+while True:
+    try:
+        part = os.read(terminal, 4096)
+    except OSError:
+        break
+    if not part:
+        break
+    seen += part
+    if waiting and waiting[0][0] in seen:
+        os.write(terminal, waiting.pop(0)[1])
+open(sys.argv[1], "wb").write(seen)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) or len(waiting))
+PY
 grep -q "Notes of $new" "$work/output" || fail "the notes are missing"
+grep -q "a problem with another package" "$work/output" || fail "the broken package is not mentioned"
 grep -q "chiddify restart" "$work/output" || fail "the restart is not mentioned"
+[[ $(dpkg-query --show --showformat='${db:Status-Status}' chiddify) == installed ]] || fail "half installed"
 [[ $(installed) == "$new" && $(chiddify --version) == "chiddify $new with"* ]] || fail "$(installed) is installed"
 [[ $(systemctl --user show "$CHIDDIFY_UNIT" -p MainPID --value) == "$core" ]] || fail "the connection was interrupted"
 [[ -z $(ls "$work/cache/chiddify/update") ]] || fail "the download was left behind"
@@ -147,6 +174,7 @@ kill "$server"
 server=
 chiddify update --rollback --yes
 [[ $(installed) == "$old" && $(chiddify --version) == "chiddify $old with"* ]] || fail "$(installed) is installed"
+sudo dpkg --purge chiddify-test-broken >/dev/null
 refused "an unreachable site" 1 "cannot reach the site" chiddify update
 sudo apt-get purge --yes --quiet chiddify >/dev/null
 [[ ! -e /var/lib/chiddify && ! -e /usr/bin/chiddify ]] || fail "something is left after purge"

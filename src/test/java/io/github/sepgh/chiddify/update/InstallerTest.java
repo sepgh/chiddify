@@ -4,6 +4,7 @@ import static io.github.sepgh.chiddify.update.ReleaseSiteTest.message;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -78,6 +79,39 @@ class InstallerTest {
         assertEquals(List.of("1.1.0", "1.10.0", "1.1.0 older"), installed);
         assertEquals(List.of("1.1.0"), kept());
         assertEquals("no earlier version is kept here", message(() -> installer("1.1.0").rollback()));
+    }
+
+    /** The key was replaced since the kept package came, and a killed update left a version that never ran. */
+    @Test
+    void rollbackSurvivesNewKeysAndKilledUpdates() throws IOException {
+        offer("1.0.0");
+        offer("1.1.0");
+        Installer killed = new Installer(store, "1.0.0", releases.keys, (file, version, older) -> {
+            throw new IllegalStateException("killed");
+        });
+        assertThrows(IllegalStateException.class, () -> killed.install(from, "1.1.0"));
+        assertEquals(List.of("1.0.0", "1.1.0"), kept());
+        offer("1.2.0");
+        installer("1.0.0").install(from, "1.2.0");
+        assertEquals(List.of("1.0.0", "1.2.0"), kept());
+        new Installer(store, "1.2.0", List.of(TestReleases.text(TestReleases.pair())), (file, version, older) -> older)
+                .rollback();
+        assertEquals(List.of("1.0.0"), kept());
+    }
+
+    @Test
+    void aDamagedKeptPackageIsReplacedOrRefused() throws IOException {
+        offer("1.0.0");
+        offer("1.1.0");
+        installer("1.0.0").install(from, "1.1.0");
+        Files.write(store.resolve("1.1.0/chiddify_1.1.0_amd64.deb"), new byte[0]);
+        assertFalse(installer("1.1.0").keepsCurrent());
+        offer("1.2.0");
+        installer("1.1.0").install(from, "1.2.0");
+        assertTrue(installer("1.1.0").keepsCurrent());
+        Files.write(store.resolve("1.1.0/chiddify_1.1.0_amd64.deb"), new byte[0]);
+        assertTrue(message(() -> installer("1.2.0").rollback()).contains("damaged"));
+        assertEquals(List.of("1.1.0", "1.2.0"), installed);
     }
 
     @Test
