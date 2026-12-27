@@ -28,6 +28,7 @@ done
 size=$(du -sk "$root" | cut -f1)
 mkdir "$root/DEBIAN"
 sed "s/@VERSION@/$version/; s/@SIZE@/$size/; s/@CORE@/$core/" packaging/control >"$root/DEBIAN/control"
+install -m 755 packaging/postrm "$root/DEBIAN/postrm"
 find "$root" -type d -exec chmod 755 {} +
 chmod 644 "$root/usr/share/doc/chiddify/copyright" "$root/DEBIAN/control"
 

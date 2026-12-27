@@ -1,5 +1,5 @@
-# Tests everything, builds the package and creates a draft release. A person looks at the draft and
-# publishes it, which also creates the tag. See docs/releasing.md.
+# Tests everything, builds the package and creates a draft release. A person looks at the draft,
+# signs it, and publishes it, which also creates the tag. See docs/releasing.md.
 name: Release
 
 on:
@@ -19,6 +19,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       core: ${{ steps.version.outputs.core }}
+      changes: ${{ steps.version.outputs.changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +36,7 @@ jobs:
             exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
+          { echo "changes<<END_OF_CHANGES"; scripts/changes.sh "$version"; echo "END_OF_CHANGES"; } >>"$GITHUB_OUTPUT"
           sed -n 's/^core\.version=/core=/p' src/main/resources/chiddify.properties >>"$GITHUB_OUTPUT"
 
   test:
@@ -52,6 +54,7 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
       CORE: ${{ needs.check.outputs.core }}
+      CHANGES: ${{ needs.check.outputs.changes }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -71,7 +74,11 @@ jobs:
           gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' | grep -qx "v$VERSION" &&
             gh release delete "v$VERSION" --yes
           cat >notes.md <<NOTES
-          Install on Debian 13 (64-bit Intel or AMD):
+          $CHANGES
+
+          ## Install
+
+          Update an installed chiddify with \`chiddify update\`. To install it on Debian 13 (64-bit Intel or AMD), download the package and run:
 
               sudo apt install ./chiddify_${VERSION}_amd64.deb
 
@@ -82,4 +89,4 @@ jobs:
               gh attestation verify chiddify_${VERSION}_amd64.deb --repo $GITHUB_REPOSITORY
           NOTES
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "chiddify $VERSION" \
-            --notes-file notes.md --generate-notes "chiddify_${VERSION}_amd64.deb" SHA256SUMS
+            --notes-file notes.md "chiddify_${VERSION}_amd64.deb" SHA256SUMS

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# "chiddify update" keeps the previous package here.
+if [ "$1" = purge ]; then
+	rm -rf /var/lib/chiddify
+fi

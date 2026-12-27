@@ -31,6 +31,11 @@ public record Paths(Path config, Path state, Path cache, Path runtime) {
         return state.resolve("state.json");
     }
 
+    /** Where a new version of chiddify is downloaded to. */
+    public Path updates() {
+        return cache.resolve("update");
+    }
+
     public Path lockFile() {
         return state.resolve("lock");
     }

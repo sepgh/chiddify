@@ -2,8 +2,14 @@ package io.github.sepgh.chiddify.cli;
 
 import io.github.sepgh.chiddify.Text;
 import io.github.sepgh.chiddify.json.Json;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 
 /** Prints results. Colours are the terminal's own 16, and only for a terminal. */
 final class Out {
@@ -43,10 +49,30 @@ final class Out {
     }
 
     void progress(int done, int of) {
+        progress(done, of, "");
+    }
+
+    void progress(int done, int of, String unit) {
         if (terminal) {
-            err.print("\r" + (done < of ? done + " of " + of + " " : " ".repeat(24) + "\r"));
+            err.print("\r" + (done < of ? done + " of " + of + " " + unit : " ".repeat(24) + "\r"));
             err.flush();
         }
+    }
+
+    /** Asks a yes-or-no question. The answer is no unless a person says yes. */
+    boolean agrees(String question, InputStream in) {
+        err.print(question + " [y/N] ");
+        err.flush();
+        try {
+            String answer = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).readLine();
+            return answer != null && List.of("y", "yes").contains(answer.strip().toLowerCase(Locale.ROOT));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    boolean terminal() {
+        return terminal;
     }
 
     String paint(int number, String text) {
@@ -88,7 +114,7 @@ final class Out {
             value /= 1000;
             unit++;
         } while (value >= 999.95 && unit < 4);
-        return String.format(java.util.Locale.ROOT, "%.1f %s", value, List.of("kB", "MB", "GB", "TB", "PB").get(unit));
+        return String.format(Locale.ROOT, "%.1f %s", value, List.of("kB", "MB", "GB", "TB", "PB").get(unit));
     }
 
     static String duration(long seconds) {

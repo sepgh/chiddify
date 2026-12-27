@@ -15,14 +15,34 @@
 | `env` | proxy variables for the shell |
 | `logs`, `logs -f` | the core's log; `-f` follows it |
 | `doctor` | look for problems |
+| `update`, `--check`, `--rollback` | see [Updates](#updates) |
 
 **Modes.** `rule` sends traffic through the server, except for private network
 addresses. `global` sends everything through the server. `direct` sends everything
 without it.
 
+## Updates
+
+    chiddify update              look for a new version, show what changed, ask, install
+    chiddify update --check      only look
+    chiddify update --rollback   return to the version before
+
+- A new version is only installed when it is signed with the key of chiddify's owner. The
+  check runs twice: after the download, and again as administrator just before installing.
+- Your password is needed for the installation only. chiddify asks for it through `sudo` and
+  never sees it.
+- The connection keeps running with the old core. `chiddify restart` changes to the new one.
+- chiddify asks GitHub through the connection when there is one. If that server does not work,
+  use `chiddify down` first.
+- The version before is kept in `/var/lib/chiddify`, so going back needs no network. The first
+  update downloads two packages for that reason.
+- Nothing looks for updates by itself yet.
+
+`--yes` installs without a question, for scripts.
+
 ## In scripts
 
-`status`, `list`, `test`, `add`, `sub list`, `sub update` and `doctor` take `--json`.
+`status`, `list`, `test`, `add`, `sub list`, `sub update`, `doctor` and `update --check` take `--json`.
 Results go to standard output, remarks and errors to standard error. Output that does
 not go to a terminal has no colours, and `NO_COLOR` turns them off everywhere.
 
@@ -32,7 +52,7 @@ not go to a terminal has no colours, and `NO_COLOR` turns them off everywhere.
 | 1 | failure |
 | 2 | wrong usage |
 | 3 | not connected |
-| 4 | needs elevation (not used yet) |
+| 4 | `sudo` did not allow the installation |
 
 ## Settings
 
