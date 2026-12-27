@@ -15,7 +15,7 @@ Hiddify team.
 **Status: early development.** The interface and the commands work in proxy mode.
 TUN mode is not there yet.
 
-![chiddify connected, on the cui-linux home screen](docs/screenshots/home.png)
+![A tour: adding a subscription, connecting, and every screen](docs/screenshots/tour.gif)
 
 ## Install
 
@@ -43,8 +43,13 @@ chiddify 0.2.0 in cui-linux, with demo servers. It uses the colours of your term
 
 | | |
 |---|---|
-| ![The list of servers](docs/screenshots/servers.png) Find, test and choose servers | ![Your own rules](docs/screenshots/rules.png) Your own rules |
-| ![The commands](docs/screenshots/connect.png) The same with commands | ![The self-check and an update check](docs/screenshots/update.png) Self-check and updates |
+| ![Home: the connection and its speed](docs/screenshots/connected.png) Home: the connection and its speed | ![Servers: find, test and choose](docs/screenshots/servers.png) Servers: find, test and choose |
+| ![Profiles: your subscriptions](docs/screenshots/profiles.png) Profiles: your subscriptions | ![Rules: what goes where](docs/screenshots/rules.png) Rules: what goes where |
+| ![Connections: what uses the proxy now](docs/screenshots/connections.png) Connections: what uses the proxy now | ![Logs: what the core writes](docs/screenshots/logs.png) Logs: what the core writes |
+| ![Settings](docs/screenshots/settings.png) Settings | ![Help, on every screen](docs/screenshots/help.png) Help, on every screen |
+| ![The first start](docs/screenshots/welcome.png) The first start | ![Adding a subscription](docs/screenshots/add.png) Adding a subscription |
+| ![On the cui-linux home screen](docs/screenshots/home.png) On the cui-linux home screen | ![The same with commands](docs/screenshots/connect.png) The same with commands |
+| ![Self-check and updates](docs/screenshots/update.png) Self-check and updates | |
 
 ## Documentation
 
