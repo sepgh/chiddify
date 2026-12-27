@@ -5,6 +5,7 @@ import io.github.sepgh.chiddify.app.Actions;
 import io.github.sepgh.chiddify.core.CoreApi;
 import io.github.sepgh.chiddify.core.CoreService.Running;
 import io.github.sepgh.chiddify.model.State;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -77,6 +78,10 @@ final class Live implements Runnable {
             int[] samples = {0};
             api.speeds(speed -> {
                 jobs.post(() -> app.sample(speed));
+                if (app.watchesConnections()) {
+                    List<CoreApi.Connection> all = api.connections();
+                    jobs.post(() -> app.connections(all));
+                }
                 if (samples[0]++ % DETAILS_EVERY == 0) {
                     CoreApi.Totals totals = api.totals();
                     String current = api.current(State.AUTO);

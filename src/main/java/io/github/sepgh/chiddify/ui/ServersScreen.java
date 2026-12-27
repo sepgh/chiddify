@@ -23,6 +23,14 @@ final class ServersScreen implements Screen {
         }
     }
 
+    private record Made(State state, String search, Sort sort, String only, int measured) {
+        List<Object> rest() {
+            return List.of(search, sort, only, measured);
+        }
+    }
+
+    private Made made;
+    private List<Row> list = List.of();
     private final App app;
     private final Rows rows = new Rows();
     private final Field search = new Field("");
@@ -41,7 +49,17 @@ final class ServersScreen implements Screen {
         return "Servers";
     }
 
+    /** Every key and every picture asks for the list, so it is only made again when something in it changed. */
     private List<Row> found() {
+        Made now = new Made(app.state(), search.text(), sort, only, sort == Sort.DELAY ? app.measured() : 0);
+        if (made == null || made.state() != now.state() || !made.rest().equals(now.rest())) {
+            list = make();
+            made = now;
+        }
+        return list;
+    }
+
+    private List<Row> make() {
         List<Row> found = new ArrayList<>();
         String[] words = search.text().toLowerCase(Locale.ROOT).strip().split("\\s+");
         for (Profile profile : app.state().profiles()) {
@@ -103,8 +121,8 @@ final class ServersScreen implements Screen {
         Row row = selected();
         if (row != null) {
             all.add(new Action("Enter", "use", "Use this server", () -> app.use(row.id())));
-            all.add(new Action("t", "test", "Test this server", () -> app.test(row.server() == null ? shown() : List.of(row.server()))));
-            all.add(new Action("T", "test all", "Test all servers in the list", () -> app.test(shown())));
+            all.add(new Action("t", "test", "Test this server", () -> app.test(row.server() == null ? listed() : List.of(row.server()))));
+            all.add(new Action("T", "test all", "Test all servers in the list", () -> app.test(listed())));
         }
         all.add(new Action("/", "search", "Search servers", () -> typing = true));
         all.add(new Action("s", "sort", "Sort by order, name or delay", () -> sort = Sort.values()[(sort.ordinal() + 1) % 3]));
@@ -129,7 +147,7 @@ final class ServersScreen implements Screen {
         return all;
     }
 
-    private List<Server> shown() {
+    private List<Server> listed() {
         return found().stream().filter(r -> r.server() != null).map(Row::server).toList();
     }
 

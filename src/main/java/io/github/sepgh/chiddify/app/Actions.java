@@ -17,6 +17,7 @@ import io.github.sepgh.chiddify.model.Rejected;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.store.Paths;
+import io.github.sepgh.chiddify.store.Rules;
 import io.github.sepgh.chiddify.store.Settings;
 import io.github.sepgh.chiddify.store.StateStore;
 import io.github.sepgh.chiddify.sub.Fetcher;
@@ -40,6 +41,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -71,7 +73,20 @@ public class Actions {
     }
 
     public Settings settings() {
-        return Settings.read(paths.settingsFile());
+        return Settings.read(paths.settingsFile()).withRules(rules().rules());
+    }
+
+    public Rules rules() {
+        return Rules.read(paths.rulesFile());
+    }
+
+    /** Changes the newest rules, which an editor may have changed too. */
+    public void rules(UnaryOperator<Rules> change) {
+        change.apply(rules()).write(paths.rulesFile());
+    }
+
+    public void set(String name, String value) {
+        Settings.write(paths.settingsFile(), name, value);
     }
 
     public Path binary() {
@@ -320,14 +335,15 @@ public class Actions {
         change(LOCAL, p -> p.withServers(p.servers().stream().filter(s -> !s.id().equals(server.id())).toList()));
     }
 
-    private void change(String id, java.util.function.UnaryOperator<Profile> change) {
+    private void change(String id, UnaryOperator<Profile> change) {
         store.update(s -> s.profiles().stream().filter(p -> p.id().equals(id)).findFirst()
                 .map(p -> s.withProfile(change.apply(p))).orElse(s));
     }
 
-    /** When the saved data changed, by this program or by another chiddify. */
+    /** A number that is another one after the saved data, settings or rules changed. */
     public long changed() {
-        return paths.stateFile().toFile().lastModified();
+        return 31 * (31 * paths.stateFile().toFile().lastModified() + paths.settingsFile().toFile().lastModified())
+                + paths.rulesFile().toFile().lastModified();
     }
 
     public static Input read(String text) {

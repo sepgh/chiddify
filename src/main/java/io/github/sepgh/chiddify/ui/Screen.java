@@ -7,9 +7,17 @@ import java.util.List;
 interface Screen {
     String title();
 
+    /** A shorter title for a narrow terminal. */
+    default String brief() {
+        return title();
+    }
+
     void render(Canvas canvas, Rect area);
 
     List<Action> actions();
+
+    /** The user came here. */
+    default void shown() {}
 
     /** Moving in a list, and typing a search. Asked before the actions. */
     default boolean key(String key) {

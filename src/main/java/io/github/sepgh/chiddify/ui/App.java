@@ -13,6 +13,9 @@ import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rejected;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Rules;
+import io.github.sepgh.chiddify.store.Settings;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -38,12 +42,28 @@ final class App {
         void post(Runnable change);
     }
 
+    /** Something that needs the whole terminal. The interface steps aside for it and comes back after it. */
+    sealed interface Aside {
+        /** Opens the user's editor. */
+        record Edit(Path file, String example) implements Aside {}
+
+        /** Runs one of the commands, and waits for a key at its end. */
+        record Command(List<String> arguments) implements Aside {}
+    }
+
+    /** Runs a chiddify command and returns what it writes. */
+    interface Commands {
+        String run(List<String> arguments);
+    }
+
     static final int LEAST_WIDTH = 60;
     static final int LEAST_HEIGHT = 15;
     private static final long NOTICE_TIME = 6_000;
     /** Kinds of work that may run next to each other, but not twice at once. */
     static final String CONNECTION = "connection";
     static final String PROFILES = "profiles";
+    static final String SETTINGS = "settings";
+    private static final int CONNECTIONS = 4;
 
     private final Actions actions;
     private final Look look;
@@ -51,12 +71,18 @@ final class App {
     private final Runnable lookForConnection;
     private final List<Screen> screens;
     private final Map<String, String> busy = new LinkedHashMap<>();
-    private int screen;
+    private volatile int screen;
     private Overlay overlay;
     private Canvas canvas;
     private boolean ended;
+    private Aside aside;
+    private final Commands commands;
+    private final Consumer<String> clipboard;
 
     private State state = State.empty();
+    private Settings settings = Settings.DEFAULT;
+    private Rules rules = new Rules(List.of(), List.of());
+    private List<CoreApi.Connection> connections = List.of();
     private boolean loaded;
     private Running running;
     private boolean looked;
@@ -66,6 +92,7 @@ final class App {
     final History down = new History();
     final History up = new History();
     private final Map<String, OptionalLong> delays = new HashMap<>();
+    private int measured;
     private final Set<String> testing = new HashSet<>();
     private Runnable endTest;
 
@@ -73,13 +100,19 @@ final class App {
     private Style noticeStyle = Style.EMPTY;
     private long noticeUntil;
 
-    /** @param lookForConnection asks for a fresh look at the connection, after this program changed it */
-    App(Actions actions, Look look, Jobs jobs, Runnable lookForConnection) {
+    /**
+     * @param lookForConnection asks for a fresh look at the connection, after this program changed it
+     * @param clipboard gets text that the user copies
+     */
+    App(Actions actions, Look look, Jobs jobs, Runnable lookForConnection, Commands commands, Consumer<String> clipboard) {
         this.actions = actions;
         this.look = look;
         this.jobs = jobs;
         this.lookForConnection = lookForConnection;
-        this.screens = List.of(new HomeScreen(this), new ServersScreen(this), new ProfilesScreen(this));
+        this.commands = commands;
+        this.clipboard = clipboard;
+        this.screens = List.of(new HomeScreen(this), new ServersScreen(this), new ProfilesScreen(this), new RulesScreen(this),
+                new ConnectionsScreen(this), new LogsScreen(this), new SettingsScreen(this));
         reload();
     }
 
@@ -113,6 +146,61 @@ final class App {
         return ended;
     }
 
+    Settings settings() {
+        return settings;
+    }
+
+    Rules rules() {
+        return rules;
+    }
+
+    List<CoreApi.Connection> connections() {
+        return connections;
+    }
+
+    /** Asked from another thread: the list is only needed while somebody looks at it. */
+    boolean watchesConnections() {
+        return screen == CONNECTIONS;
+    }
+
+    void aside(Aside wanted) {
+        aside = wanted;
+    }
+
+    /** What to do outside the interface now, once. */
+    Optional<Aside> takeAside() {
+        Optional<Aside> taken = Optional.ofNullable(aside);
+        aside = null;
+        return taken;
+    }
+
+    boolean hasAside() {
+        return aside != null;
+    }
+
+    void copy(String text, String what) {
+        clipboard.accept(text);
+        notice("Copied " + what);
+    }
+
+    /** Shows what a command writes. */
+    void report(String title, String... arguments) {
+        work(title, title, () -> {
+            String text = commands.run(List.of(arguments));
+            jobs.post(() -> open(new Reader(this, title, text.lines().toList())));
+            return null;
+        });
+    }
+
+    Jobs jobs() {
+        return jobs;
+    }
+
+    /** For changes that a running connection gets only when it starts again. */
+    String waiting() {
+        return running == null ? "" : ". Press R to use it now";
+    }
+
     /** The id of the server that carries the traffic, or "" when there is none. */
     String current() {
         return running == null ? "" : state.selected().equals(State.AUTO) ? current : state.selected();
@@ -130,6 +218,11 @@ final class App {
     /** Empty when it was not tested yet; a measured server that did not answer has an empty number. */
     Optional<OptionalLong> delay(String id) {
         return Optional.ofNullable(delays.get(id));
+    }
+
+    /** Another number after each new delay. */
+    int measured() {
+        return measured;
     }
 
     boolean testing(String id) {
@@ -155,6 +248,17 @@ final class App {
                 problem(e.getMessage());
             }
         }
+        try {
+            settings = actions.settings();
+            rules = actions.rules();
+        } catch (Failure e) {
+            // The last good ones stay on the screen.
+            problem(e.getMessage());
+        }
+    }
+
+    void connections(List<CoreApi.Connection> now) {
+        connections = now;
     }
 
     void connection(Optional<Running> now) {
@@ -164,6 +268,7 @@ final class App {
             speed = new CoreApi.Speed(0, 0);
             totals = new CoreApi.Totals(0, 0, 0);
             current = "";
+            connections = List.of();
             down.clear();
             up.clear();
         }
@@ -312,6 +417,7 @@ final class App {
                 actions.test(servers, (server, delay) -> jobs.post(() -> {
                     if (testing.remove(server.id())) {
                         delays.put(server.id(), delay);
+                        measured++;
                     }
                 }));
             } catch (Failure e) {
@@ -424,6 +530,7 @@ final class App {
 
     void show(int index) {
         screen = Math.floorMod(index, screens.size());
+        screens.get(screen).shown();
     }
 
     private List<Action> everywhere() {
@@ -434,7 +541,7 @@ final class App {
             int index = i;
             all.add(new Action(String.valueOf(i + 1), "", "Go to " + screens.get(i).title(), () -> show(index)));
         }
-        all.add(new Action(":", "commands", "Find a command", this::palette));
+        all.add(new Action(":", "find", "Find a command", this::palette));
         all.add(new Action("?", "help", "Help", this::help));
         all.add(new Action("q", running == null ? "quit" : "detach", running == null ? "Quit"
                 : "Quit; the connection keeps running", () -> ended = true));
@@ -551,12 +658,15 @@ final class App {
     }
 
     private void top(int width) {
-        int x = canvas.text(2, 0, width, " chiddify ", look.accent().bold());
-        x++;
+        int titles = screens.stream().mapToInt(s -> s.title().length() + 5).sum();
+        int briefs = screens.stream().mapToInt(s -> s.brief().length() + 5).sum();
+        boolean all = briefs + 2 < width;
+        boolean full = titles + 14 < width;
+        int x = full ? canvas.text(2, 0, width, " chiddify ", look.accent().bold()) + 1 : 2;
         for (int i = 0; i < screens.size(); i++) {
             int index = i;
-            String label = " " + (i + 1) + " " + screens.get(i).title() + " ";
-            canvas.text(x, 0, width - x - 1, label, i == screen ? look.strong().reversed() : look.secondary());
+            String label = " " + (i + 1) + (full ? " " + screens.get(i).title() : all || i == screen ? " " + screens.get(i).brief() : "") + " ";
+            canvas.text(x, 0, width - x - 1, label, i == screen ? look.accent().reversed().bold() : look.secondary());
             canvas.onClick(new Rect(x, 0, label.length(), 1), () -> {
                 close();
                 show(index);
@@ -601,15 +711,30 @@ final class App {
             canvas.text(x, y, width - 4, " " + overlay.hints() + " ", look.secondary());
             return;
         }
-        List<Action> hints = actionsNow().stream().filter(a -> !a.hint().isEmpty()).toList();
-        for (Action a : hints) {
-            int length = a.key().length() + a.hint().length() + 3;
-            if (x + length > width - 2) {
-                break;
-            }
-            canvas.onClick(new Rect(x, y, length, 1), a.run());
-            int next = canvas.text(x, y, width, " " + a.key(), look.accent());
-            x = canvas.text(next, y, width, " " + a.hint() + " ", look.secondary());
+        // The keys that work everywhere always have their place on the right.
+        List<Action> always = everywhere().stream().filter(a -> !a.hint().isEmpty()).toList();
+        int end = width - 2 - always.stream().mapToInt(App::length).sum();
+        int right = end;
+        for (Action a : always) {
+            right = hint(a, right, y);
         }
+        for (Action a : screens.get(screen).actions()) {
+            if (!a.hint().isEmpty()) {
+                if (x + length(a) > end) {
+                    break;
+                }
+                x = hint(a, x, y);
+            }
+        }
+    }
+
+    private static int length(Action a) {
+        return a.key().length() + a.hint().length() + 3;
+    }
+
+    private int hint(Action a, int x, int y) {
+        canvas.onClick(new Rect(x, y, length(a), 1), a.run());
+        int next = canvas.text(x, y, length(a), " " + a.key(), look.accent());
+        return canvas.text(next, y, length(a), " " + a.hint() + " ", look.secondary());
     }
 }

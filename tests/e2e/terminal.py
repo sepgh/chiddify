@@ -25,12 +25,12 @@ UNDO = [OFF, b"\x1b[?25h", b"\x1b[?2004l", b"\x1b[?1000l", b"\x1b[?1002l", b"\x1
 
 
 class Session:
-    def __init__(self, home, columns=80, rows=24):
+    def __init__(self, home, columns=80, rows=24, **more):
         self.master, slave = pty.openpty()
         self.size(columns, rows)
         self.before = termios.tcgetattr(slave)
         env = {"HOME": home, "TERM": "xterm-256color", "LANG": "C.UTF-8", "PATH": os.environ["PATH"],
-               "CHIDDIFY_UNIT": "chiddify-test-terminal"}
+               "CHIDDIFY_UNIT": "chiddify-test-terminal", **more}
         for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
             if name in os.environ:
                 env[name] = os.environ[name]
@@ -139,6 +139,31 @@ def keys():
             session.close()
 
 
+def editor():
+    """The rules file opens in the user's editor, and the interface comes back with what it saved."""
+    with tempfile.TemporaryDirectory() as home:
+        script = os.path.join(home, "my editor")
+        with open(script, "w") as file:
+            file.write('#!/bin/sh\nstty -a | grep -q " icanon" || exit 1\necho EDITING\nread line\necho "$line" >> "$1"\n')
+        os.chmod(script, 0o755)
+        session = Session(home, 100, 30, EDITOR=f"'{script}'")
+        try:
+            assert session.read(b"Welcome")
+            session.write(b"4")
+            session.read(seconds=0.3)
+            session.write(b"e")
+            assert session.read(b"EDITING"), "the editor did not get a normal terminal"
+            assert OFF in session.output, "the editor runs inside the interface"
+            session.write(b"block ads.example\n")
+            assert session.read(ON), "the interface did not come back"
+            assert "ads.example" in session.screen(101, 30), "the new rule is not shown"
+            session.write(b"7")
+            assert "Proxy port" in session.screen(100, 30), "keys do not work after the editor"
+            return "the editor gets the terminal and gives it back"
+        finally:
+            session.close()
+
+
 def piped():
     with tempfile.TemporaryDirectory() as home:
         done = subprocess.run([PROGRAM], env={"HOME": home}, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
@@ -146,7 +171,7 @@ def piped():
         return "without a terminal: help as plain text"
 
 
-checks = [budgets, keys, piped, lambda: ending("q", lambda s: s.write(b"q")),
+checks = [budgets, keys, editor, piped, lambda: ending("q", lambda s: s.write(b"q")),
           lambda: ending("Ctrl-C", lambda s: s.write(b"\x03"))]
 for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     checks.append(lambda number=number: ending(number.name, lambda s: s.process.send_signal(number)))

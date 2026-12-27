@@ -16,6 +16,7 @@ import io.github.sepgh.chiddify.importer.Input;
 import io.github.sepgh.chiddify.importer.InputReader;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Profile;
+import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.store.Paths;
@@ -97,9 +98,15 @@ class CoreTest {
         }
     }
 
-    static int freePort() throws Exception {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
+    /** Below the ports that the system gives to outgoing connections, so nothing takes it before the test does. */
+    static int freePort() {
+        while (true) {
+            int port = java.util.concurrent.ThreadLocalRandom.current().nextInt(20_000, 32_000);
+            try (ServerSocket socket = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
+                return socket.getLocalPort();
+            } catch (java.io.IOException e) {
+                // Another program has this one.
+            }
         }
     }
 
@@ -149,6 +156,73 @@ class CoreTest {
         assertTrue(service.running().isEmpty());
         assertFalse(Files.exists(paths.core().resolve("config.json")));
         service.stop();
+    }
+
+    /** The chosen server is dead, so only a rule for a direct connection gets an answer. */
+    @Test
+    void ownRules() throws Exception {
+        assumeSystemd();
+        int port = web.getAddress().getPort();
+        String name = "http://localhost:" + port + "/";
+        String address = "http://127.0.0.1:" + port + "/";
+        Object[][] cases = {
+                {List.of(), false, false}, {List.of("direct domain localhost"), true, false},
+                {List.of("direct suffix localhost"), true, false}, {List.of("direct keyword calho"), true, false},
+                {List.of("direct ip 127.0.0.0/8"), false, true}, {List.of("direct port " + port), true, true},
+                {List.of("direct port " + (port - 1) + "-" + (port + 1)), true, true},
+                {List.of("direct process java"), true, true}, {List.of("off direct process java"), false, false},
+                {List.of("block domain localhost", "direct port " + port), false, true}};
+        for (Object[] c : cases) {
+            List<Rule> rules = ((List<?>) c[0]).stream().map(r -> Rule.parse((String) r)).toList();
+            Settings own = new Settings(settings.port(), false, "1.1.1.1", "system", settings.testUrl(), "warn", false, rules);
+            try {
+                service.start(state.withSelected(id("dead")), own);
+                assertEquals(c[1], answers(name), rules + " by name");
+                assertEquals(c[2], answers(address), rules + " by address");
+            } finally {
+                service.stop();
+            }
+        }
+    }
+
+    boolean answers(String url) {
+        try {
+            return throughProxy(url) == 204;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Test
+    void connectionsCanBeListedAndClosed() throws Exception {
+        assumeSystemd();
+        try (ServerSocket quiet = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            CoreService.Running running = service.start(state, settings);
+            try (CoreApi api = new CoreApi(running.endpoint());
+                    java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(), settings.port())) {
+                socket.setSoTimeout(5000);
+                socket.getOutputStream().write(("CONNECT 127.0.0.1:" + quiet.getLocalPort() + " HTTP/1.1\r\n\r\n").getBytes());
+                assertTrue(socket.getInputStream().read() > 0);
+                socket.getOutputStream().write("hello".getBytes());
+                List<CoreApi.Connection> all = List.of();
+                for (int i = 0; i < 50 && all.isEmpty(); i++) {
+                    Thread.sleep(50);
+                    all = api.connections();
+                }
+                assertEquals(1, all.size());
+                CoreApi.Connection c = all.getFirst();
+                assertEquals("127.0.0.1", c.host());
+                assertEquals(quiet.getLocalPort(), c.port());
+                assertEquals("direct", c.through());
+                api.closeConnection(c.id());
+                while (socket.getInputStream().read() >= 0) {
+                    // The rest of the answer to CONNECT.
+                }
+                assertTrue(api.connections().isEmpty());
+            } finally {
+                service.stop();
+            }
+        }
     }
 
     int throughProxy(String url) throws Exception {

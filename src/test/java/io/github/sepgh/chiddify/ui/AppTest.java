@@ -32,6 +32,7 @@ class AppTest {
     Map<String, String> env;
     StateStore store;
     App app;
+    List<String> copied = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -55,7 +56,7 @@ class AppTest {
                 change.run();
             }
         };
-        app = new App(new Actions(env), Look.of(true), jobs, () -> { });
+        app = new App(new Actions(env), Look.of(true), jobs, () -> { }, String::valueOf, copied::add);
         app.connection(java.util.Optional.empty());
     }
 
@@ -114,7 +115,7 @@ class AppTest {
         demo();
         app.sample(new CoreApi.Speed(123_456_789, 987_654_321));
         for (int[] size : new int[][] {{60, 15}, {80, 24}, {200, 60}, {59, 24}, {80, 14}, {10, 3}, {1, 1}}) {
-            for (String screen : List.of("1", "2", "3")) {
+            for (String screen : List.of("1", "2", "3", "4", "5", "7")) {
                 for (String box : List.of("Esc", ":", "?", "a")) {
                     app.close();
                     keys(screen, box);
@@ -248,13 +249,123 @@ class AppTest {
 
             @Override
             public void post(Runnable change) {}
-        }, () -> { });
+        }, () -> { }, String::valueOf, copied::add);
         keys("2");
         Buffer buffer = Buffer.empty(new Rect(0, 0, 80, 24));
         app.render(buffer);
         String raw = buffer.toAnsiStringTrimmed();
         assertFalse(raw.matches("(?s).*\u001b\\[[0-9;]*(3|4|9)[0-7][;m].*") || raw.contains("38;5") || raw.contains("48;5"));
         assertTrue(raw.contains("▌"));
+    }
+
+    @Test
+    void rules() {
+        keys("4", "n");
+        app.paste("block ads.example");
+        keys("Enter", "n");
+        app.paste("direct example.com");
+        keys("Enter");
+        assertEquals(List.of("block suffix ads.example", "direct suffix example.com"),
+                app.rules().rules().stream().map(Object::toString).toList());
+        keys("Down", "K", "Space");
+        assertEquals(List.of("off direct suffix example.com", "block suffix ads.example"),
+                app.rules().rules().stream().map(Object::toString).toList());
+        keys("t");
+        app.paste("https://www.ads.example/x");
+        keys("Enter");
+        assertTrue(draw(100, 24).contains("www.ads.example, port 443: rule 2, block suffix ads.example"), draw(100, 24));
+        keys("t");
+        app.paste("192.168.1.1:80");
+        keys("Enter");
+        assertTrue(draw(100, 24).contains("192.168.1.1, port 80: private network, direct"));
+        // The cursor is on the rule for private networks now.
+        keys("Space");
+        assertFalse(app.settings().bypassLan());
+        keys("Home", "d", "y");
+        assertEquals(1, app.rules().rules().size());
+        keys("n");
+        app.paste("direct firefox");
+        keys("Enter");
+        assertTrue(draw(100, 24).contains("say what \"firefox\" is"));
+        keys("Esc", "e");
+        assertTrue(app.takeAside().orElseThrow() instanceof App.Aside.Edit);
+    }
+
+    @Test
+    void connections() {
+        demo();
+        app.connections(List.of(new CoreApi.Connection("c1", "www.example.com", 443, "tcp", "firefox", "s2", 100, 2000, "2026-01-01"),
+                new CoreApi.Connection("c2", "192.0.2.7", 53, "udp", "", "direct", 9000, 9000, "2026-01-02")));
+        keys("5");
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("www.example.com:443") && screen.contains("Paris"), screen);
+        assertTrue(screen.contains("192.0.2.7:53 udp"), screen);
+        keys("/", "e", "x", "a", "Enter", "y");
+        assertEquals(List.of("www.example.com"), copied);
+        keys("n");
+        assertTrue(draw(80, 24).contains("direct suffix www.example.com"));
+        keys("Esc", "Space");
+        app.connections(List.of());
+        assertTrue(draw(80, 24).contains("www.example.com:443"), "the list is paused");
+        keys("Space");
+        assertFalse(draw(80, 24).contains("www.example.com:443"));
+    }
+
+    @Test
+    void logs() {
+        LogsScreen logs = new LogsScreen(app);
+        logs.add(List.of("INFO[0001] started", "ERROR[0002] dial failed", LogsScreen.clean("\u001b[33mWARN\u001b[0m[0003] slow")));
+        assertEquals(3, texts(logs).size());
+        press(logs, "v");
+        assertEquals(2, texts(logs).size());
+        press(logs, "v");
+        assertTrue(texts(logs).getFirst().contains("dial failed"));
+        press(logs, "Y");
+        assertEquals("ERROR[0002] dial failed\n", copied.getFirst());
+        press(logs, "v");
+        logs.add(IntStream.range(0, 5000).mapToObj(i -> "INFO line " + i).toList());
+        assertTrue(texts(logs).getLast().contains("INFO line 4999"), "the newest line is in view");
+        logs.key("PageUp");
+        logs.add(List.of("INFO newest"));
+        assertFalse(String.join("", texts(logs)).contains("newest"), "reading older lines is not disturbed");
+    }
+
+    private static void press(Screen screen, String key) {
+        screen.actions().stream().filter(a -> a.key().equals(key)).findFirst().orElseThrow().run().run();
+    }
+
+    private static List<String> texts(Screen screen) {
+        Buffer buffer = Buffer.empty(new Rect(0, 0, 80, 20));
+        screen.render(new Canvas(buffer, Look.of(true)), buffer.area());
+        return buffer.toAnsiStringTrimmed().replaceAll("\u001b\\[[0-9;:]*m", "").lines().skip(2).filter(l -> !l.isBlank()).toList();
+    }
+
+    @Test
+    void settings() {
+        keys("7", "Enter", "Ctrl+u", "8", "0", "Enter");
+        assertTrue(draw(80, 24).contains("port must be a number"));
+        keys("Enter", "Ctrl+u", "3", "0", "0", "0", "Enter", "Down", "Enter");
+        assertEquals(3000, app.settings().port());
+        assertTrue(app.settings().allowLan());
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("3000") && screen.contains("changed"), screen);
+        keys("x");
+        assertFalse(app.settings().allowLan());
+        keys("c");
+        assertTrue(draw(80, 24).contains("[doctor]"));
+    }
+
+    @Test
+    void aBrokenFileIsExplainedAndTheRestGoesOn() throws Exception {
+        demo();
+        Path file = Paths.of(env).settingsFile();
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(file, "port = many\n");
+        app.reload();
+        assertTrue(draw(200, 24).contains("line 1: port must be a number"));
+        app.close();
+        keys("2");
+        assertTrue(draw(80, 24).contains("Frankfurt"));
     }
 
     @Test

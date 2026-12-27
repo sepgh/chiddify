@@ -2,6 +2,7 @@ package io.github.sepgh.chiddify.core;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.json.Json;
+import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.store.Settings;
@@ -59,15 +60,18 @@ public final class CoreConfig {
         Map<String, Object> dns = Json.object("servers", List.of(direct,
                 Json.object("type", "tcp", "tag", "remote-dns", "server", settings.remoteDns(), "detour", SELECT),
                 Json.object("type", "hosts", "tag", "no-names", "path", List.of("/dev/null"))),
-                "rules", List.of(Json.object("clash_mode", "Direct", "server", "direct-dns")),
-                "final", "remote-dns");
-        List<Object> rules = List.of(
+                "rules", dnsRules(settings.rules()), "final", "remote-dns");
+
+        List<Object> rules = new ArrayList<>(List.of(
                 Json.object("action", "sniff"),
                 Json.object("protocol", "dns", "action", "hijack-dns"),
                 Json.object("clash_mode", "Direct", "action", "resolve", "server", "direct-dns"),
                 Json.object("clash_mode", "Direct", "outbound", "direct"),
-                Json.object("clash_mode", "Global", "outbound", SELECT),
-                Json.object("ip_is_private", true, "outbound", "direct"));
+                Json.object("clash_mode", "Global", "outbound", SELECT)));
+        settings.rules().stream().filter(Rule::on).forEach(rule -> rules.addAll(route(rule)));
+        if (settings.bypassLan()) {
+            rules.add(Json.object("ip_is_private", true, "outbound", "direct"));
+        }
 
         Map<String, Object> experimental = Json.object(
                 "clash_api", Json.object("external_controller", "127.0.0.1:" + api.port(), "secret", api.secret(),
@@ -86,6 +90,47 @@ public final class CoreConfig {
                 "default_domain_resolver", "direct-dns"));
         config.put("experimental", experimental);
         return config;
+    }
+
+    /** The names of sites that are reached directly are looked up directly too. */
+    private static List<Object> dnsRules(List<Rule> rules) {
+        List<Object> result = new ArrayList<>(List.of(Json.object("clash_mode", "Direct", "server", "direct-dns"),
+                Json.object("clash_mode", "Global", "server", "remote-dns")));
+        rules.stream().filter(Rule::on).filter(r -> List.of("domain", "suffix", "keyword").contains(r.kind())).forEach(r -> {
+            Map<String, Object> rule = match(r);
+            rule.put("server", r.action().equals("direct") ? "direct-dns" : "remote-dns");
+            result.add(rule);
+        });
+        return result;
+    }
+
+    private static List<Object> route(Rule rule) {
+        Map<String, Object> last = match(rule);
+        switch (rule.action()) {
+            case "proxy" -> last.put("outbound", SELECT);
+            case "block" -> last.put("action", "reject");
+            default -> {
+                last.put("outbound", "direct");
+                Map<String, Object> resolve = match(rule);
+                resolve.put("action", "resolve");
+                resolve.put("server", "direct-dns");
+                return List.of(resolve, last);
+            }
+        }
+        return List.of(last);
+    }
+
+    private static Map<String, Object> match(Rule rule) {
+        String value = rule.value();
+        return switch (rule.kind()) {
+            case "domain" -> Json.object("domain", List.of(value));
+            case "suffix" -> Json.object("domain_suffix", List.of("." + value), "domain", List.of(value));
+            case "keyword" -> Json.object("domain_keyword", List.of(value));
+            case "ip" -> Json.object("ip_cidr", List.of(value));
+            case "port" -> value.contains("-") ? Json.object("port_range", List.of(value.replace('-', ':')))
+                    : Json.object("port", List.of(Long.valueOf(value)));
+            default -> Json.object(value.startsWith("/") ? "process_path" : "process_name", List.of(value));
+        };
     }
 
     /** The API writes modes as Rule, Global and Direct. */

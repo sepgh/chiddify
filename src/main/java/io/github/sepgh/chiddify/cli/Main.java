@@ -65,8 +65,9 @@ public final class Main {
             boolean terminal) {
         try {
             if (args.isEmpty() && terminal) {
-                if (Ui.run(env)) {
-                    out.println("The connection keeps running. Open it again with: chiddify, end it with: chiddify down");
+                String last = Ui.run(env, (arguments, to, shown) -> run(arguments, env, in, to, to, shown));
+                if (!last.isEmpty()) {
+                    out.println(last);
                 }
                 return 0;
             }

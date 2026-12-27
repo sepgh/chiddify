@@ -1,6 +1,7 @@
 package io.github.sepgh.chiddify.core;
 
 import io.github.sepgh.chiddify.Failure;
+import io.github.sepgh.chiddify.Text;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.json.JsonException;
 import java.io.BufferedReader;
@@ -14,6 +15,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.function.Consumer;
@@ -33,6 +36,10 @@ public final class CoreApi implements AutoCloseable {
 
     /** Bytes since the core started. */
     public record Totals(long up, long down, int connections) {}
+
+    /** @param through the id of the server or group, or "direct" */
+    public record Connection(String id, String host, long port, String network, String program, String through, long up,
+            long down, String start) {}
 
     public boolean ready() {
         try {
@@ -93,6 +100,31 @@ public final class CoreApi implements AutoCloseable {
         Map<String, Object> answer = expect("GET", "/connections", null);
         return new Totals(Json.number(answer, "uploadTotal", 0), Json.number(answer, "downloadTotal", 0),
                 Json.maps(answer, "connections").size());
+    }
+
+    public List<Connection> connections() {
+        List<Connection> all = new ArrayList<>();
+        for (Map<String, Object> c : Json.maps(expect("GET", "/connections", null), "connections")) {
+            Map<String, Object> about = Json.asMap(c.get("metadata"));
+            if (about == null) {
+                continue;
+            }
+            String host = Json.string(about, "host", "");
+            List<?> chain = c.get("chains") instanceof List<?> l ? l : List.of();
+            // Sites and programs choose these texts.
+            all.add(new Connection(Json.string(c, "id", ""),
+                    Text.name(host.isEmpty() ? Json.string(about, "destinationIP", "") : host),
+                    Long.parseLong("0" + Json.string(about, "destinationPort", "").replaceAll("\\D", "")), Json.string(about, "network", ""),
+                    Text.name(Json.string(about, "processPath", "").replaceFirst("^.*/", "")),
+                    chain.isEmpty() ? "" : String.valueOf(chain.getFirst()), Json.number(c, "upload", 0),
+                    Json.number(c, "download", 0), Json.string(c, "start", "")));
+        }
+        return all;
+    }
+
+    /** @param id a connection's id, or "" for all */
+    public void closeConnection(String id) {
+        expect("DELETE", "/connections" + (id.isEmpty() ? "" : "/" + id), null);
     }
 
     /** Milliseconds for one request through the server, or empty when it does not answer. */
