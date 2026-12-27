@@ -369,6 +369,115 @@ class AppTest {
         assertTrue(draw(80, 24).contains("Frankfurt"));
     }
 
+    /** Clicks on the first row that has this text. */
+    void clickOn(String text) {
+        List<String> lines = draw(80, 24).lines().toList();
+        for (int y = 0; y < lines.size(); y++) {
+            if (lines.get(y).contains(text)) {
+                app.click(10, y);
+                return;
+            }
+        }
+        throw new AssertionError(text + " is not shown");
+    }
+
+    boolean cursorOn(String text) {
+        return draw(80, 24).lines().anyMatch(l -> l.contains("▌") && l.contains(text));
+    }
+
+    @Test
+    void aClickSelectsARow() {
+        demo();
+        keys("2");
+        clickOn("Oslo");
+        assertTrue(cursorOn("Oslo"));
+        app.connections(List.of(new CoreApi.Connection("c1", "one.example", 443, "tcp", "", "s2", 1, 1, "2026-01-02"),
+                new CoreApi.Connection("c2", "two.example", 443, "tcp", "", "s2", 1, 1, "2026-01-01")));
+        keys("5");
+        clickOn("two.example");
+        assertTrue(cursorOn("two.example"));
+    }
+
+    @Test
+    void aClickBesideABoxDoesNothing() {
+        keys("7", "Enter", "Ctrl+u", "4", "0", "0", "0");
+        draw(80, 24);
+        app.click(3, 3);
+        assertEquals(2080, app.settings().port());
+        assertTrue(draw(80, 24).contains("4000"));
+    }
+
+    @Test
+    void lateBoxesWaitForTheUser() {
+        demo();
+        keys("3", "r", "x");
+        app.report("Looking for problems", "doctor");
+        assertTrue(draw(80, 24).contains("Workx") && !draw(80, 24).contains("[doctor]"));
+        keys("Esc");
+        assertTrue(draw(80, 24).contains("[doctor]"));
+    }
+
+    @Test
+    void anAnswerThatFailsIsNotLost() {
+        keys("4", "n");
+        app.paste("direct firefox");
+        keys("Enter");
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("› direct firefox") && screen.contains("✕ say what"), screen);
+        keys("Ctrl+u");
+        app.paste("direct process firefox");
+        keys("Enter");
+        assertEquals(1, app.rules().rules().size());
+    }
+
+    /** Work that has not ended yet refuses more of its kind. */
+    @Test
+    void movingTwiceQuicklyKeepsTheCursorOnTheRule() {
+        for (String site : List.of("a", "b", "c", "d")) {
+            app.actions().rules(r -> r.with(r.entries().size(), io.github.sepgh.chiddify.model.Rule.parse("direct " + site + ".example")));
+        }
+        List<Runnable> waiting = new ArrayList<>();
+        app = new App(new Actions(env), Look.of(true), new App.Jobs() {
+            @Override
+            public Runnable start(Runnable work) {
+                waiting.add(work);
+                return () -> { };
+            }
+
+            @Override
+            public void post(Runnable change) {
+                change.run();
+            }
+        }, () -> { }, String::valueOf, copied::add);
+        keys("4", "Down", "Down", "Down", "K", "K");
+        assertTrue(cursorOn("d.example"));
+        waiting.forEach(Runnable::run);
+        assertTrue(cursorOn("d.example"));
+        assertEquals("direct suffix d.example", app.rules().rules().get(2).toString());
+    }
+
+    @Test
+    void hostileTextIsDrawnAsText() {
+        store.update(s -> s.withProfile(profile("p1", "Bad", List.of(new Server("s1", "Bad", false,
+                Json.object("type", "vless", "server", "e.example\u009b31mRED\u202ex", "server_port", 443L), null, false, false)))));
+        app.reload();
+        keys("2", "Down", "i");
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("e.example"), screen);
+        assertEquals(List.of(), screen.replaceAll("\\R", "").chars().filter(c -> Character.isISOControl(c) || c == 0x202e)
+                .mapToObj(Integer::toHexString).toList());
+    }
+
+    @Test
+    void aFileInTheHomeDirectoryCanBeAdded() throws Exception {
+        java.nio.file.Files.writeString(home.resolve("servers.txt"),
+                "vless://11111111-2222-3333-4444-555555555555@192.0.2.1:443?security=tls&sni=a.test&type=ws&path=a#Berlin\n");
+        keys("a");
+        app.paste("~/servers.txt");
+        keys("Enter");
+        assertEquals("Berlin", store.read().profiles().getFirst().servers().getFirst().name());
+    }
+
     @Test
     void quitting() {
         keys("q");

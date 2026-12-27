@@ -1,5 +1,6 @@
 package io.github.sepgh.chiddify.importer;
 
+import io.github.sepgh.chiddify.Text;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Server;
 
@@ -13,6 +14,9 @@ final class ServerCheck {
         // These carry no server of their own, or name it elsewhere.
         boolean addressed = server.outbound().containsKey("server") || server.outbound().containsKey("server_port");
         if (addressed) {
+            if (!host.equals(Text.clean(host)) || host.contains(" ")) {
+                return "its address has characters that no address has";
+            }
             if (host.isBlank()) {
                 return "the address is missing";
             }

@@ -12,15 +12,23 @@ import java.util.function.UnaryOperator;
 /** The user's own rules, in the order in which they count. The rule for private networks is always the last one. */
 final class RulesScreen implements Screen {
     static final String EXAMPLE = """
-            # One rule on each line. The first one that fits counts. Rules work in the mode "rule".
-            #   proxy, direct or block, then what it is for:
-            #   direct suffix example.com        the site and everything below it
-            #   direct domain www.example.com    only this name
-            #   block keyword ads                every name with this in it
-            #   direct ip 192.0.2.0/24           addresses
-            #   proxy port 6881-6889             ports
-            #   direct process firefox           a program
-            # "off" at the start of a line switches the rule off.
+            # One rule on each line: proxy, direct or block, then what it is for.
+            # The first one that fits counts. Rules work in the mode "rule".
+            # "off" at the start of a line switches the rule off. Examples:
+            #
+            # A site and everything below it:
+            #direct suffix example.com
+            # Only this name:
+            #direct domain www.example.com
+            # Every name with this in it:
+            #block keyword ads
+            # Addresses:
+            #direct ip 192.0.2.0/24
+            # Ports:
+            #proxy port 6881-6889
+            # A program:
+            #direct process firefox
+
             """;
     private static final String HELP = "Such as: direct example.com, block keyword ads, direct process ssh";
 
@@ -111,8 +119,12 @@ final class RulesScreen implements Screen {
     private void move(Rule rule, int at, int by) {
         int to = at + by;
         if (to >= 0 && to < all().size()) {
-            save("Moved", r -> r.moved(place(r, at, rule), to));
-            rows.select(to);
+            // The cursor goes along only when the rule has moved.
+            app.work(App.SETTINGS, "Saving", () -> {
+                app.actions().rules(r -> r.moved(place(r, at, rule), to));
+                app.jobs().post(() -> rows.select(to));
+                return "Moved" + app.waiting();
+            });
         }
     }
 

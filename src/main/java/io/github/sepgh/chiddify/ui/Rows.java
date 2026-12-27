@@ -47,6 +47,11 @@ final class Rows {
 
     /** @param open what a click on the selected row does; a click on another one selects it */
     void render(Canvas canvas, Rect area, int size, Painter painter, Runnable open) {
+        render(canvas, area, size, painter, open, () -> { });
+    }
+
+    /** @param moved told after a click selected another row */
+    void render(Canvas canvas, Rect area, int size, Painter painter, Runnable open, Runnable moved) {
         move(cursor, size);
         height = Math.max(area.height(), 1);
         first = Math.clamp(first, Math.max(cursor - height + 1, 0), cursor);
@@ -65,6 +70,7 @@ final class Rows {
                     open.run();
                 } else {
                     cursor = index;
+                    moved.run();
                 }
             });
         }

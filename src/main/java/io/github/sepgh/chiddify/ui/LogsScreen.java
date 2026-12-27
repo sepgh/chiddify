@@ -205,6 +205,6 @@ final class LogsScreen implements Screen {
                 default -> look.plain();
             };
             canvas.text(row.x() + 2, row.y(), row.width() - 3, line, style);
-        }, () -> app.key("Enter"));
+        }, () -> app.key("Enter"), () -> follows = rows.cursor() >= found.size() - 1);
     }
 }

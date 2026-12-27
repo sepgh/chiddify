@@ -186,7 +186,7 @@ final class ConnectionsScreen implements Screen {
             canvas.text(through, y, 18, through(c), c.through().equals("direct") ? look.good() : look.accent());
             canvas.right(right - 11, y, 10, "↓ " + Units.bytes(c.down()), look.plain());
             canvas.right(right, y, 10, "↑ " + Units.bytes(c.up()), look.plain());
-        }, () -> { });
+        }, () -> { }, () -> remember(found));
         remember(found);
     }
 }

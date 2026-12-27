@@ -61,7 +61,8 @@ public record Rule(boolean on, String action, String kind, String value) {
                 } catch (IllegalArgumentException e) {
                     name = "";
                 }
-                if (!name.matches("[a-z0-9_-]+(\\.[a-z0-9_-]+)*")) {
+                // No site ends in a number, so this is an address with a mistake.
+                if (!name.matches("[a-z0-9_-]+(\\.[a-z0-9_-]+)*") || name.matches("(.*\\.)?\\d+")) {
                     throw new IllegalArgumentException("\"" + value + "\" is not the name of a site");
                 }
                 return name;
@@ -75,7 +76,7 @@ public record Rule(boolean on, String action, String kind, String value) {
             case "ip" -> {
                 String[] parts = value.split("/", 2);
                 int bits = address(parts[0]).map(a -> a.getAddress().length * 8).orElse(-1);
-                if (bits < 0 || parts.length == 2 && !(parts[1].matches("\\d{1,3}") && Integer.parseInt(parts[1]) <= bits)) {
+                if (bits < 0 || parts.length == 2 && !(parts[1].matches("0|[1-9]\\d{0,2}") && Integer.parseInt(parts[1]) <= bits)) {
                     throw new IllegalArgumentException("\"" + value + "\" is not an address or a range such as 192.0.2.0/24");
                 }
                 return value;
@@ -93,8 +94,8 @@ public record Rule(boolean on, String action, String kind, String value) {
                 return value;
             }
             default -> {
-                if (value.chars().anyMatch(Character::isISOControl)) {
-                    throw new IllegalArgumentException("this is not the name of a program");
+                if (value.chars().anyMatch(Character::isISOControl) || value.matches(".*(\\s#|\\s{2}).*")) {
+                    throw new IllegalArgumentException("only the name of the program can follow; comments have a line of their own");
                 }
                 return value;
             }
@@ -103,7 +104,7 @@ public record Rule(boolean on, String action, String kind, String value) {
 
     /** Only addresses in digits, so this never asks a name server. */
     private static Optional<InetAddress> address(String text) {
-        if (!text.matches("\\d{1,3}(\\.\\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*")) {
+        if (!text.matches("(0|[1-9]\\d{0,2})(\\.(0|[1-9]\\d{0,2})){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*")) {
             return Optional.empty();
         }
         try {

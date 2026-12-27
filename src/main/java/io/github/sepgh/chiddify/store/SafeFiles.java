@@ -64,6 +64,25 @@ public final class SafeFiles {
         }
     }
 
+    /** Writes a file of the user's own, which may be a link to one that they keep somewhere else. */
+    public static void writeOwn(Path file, String text) throws IOException {
+        if (!Files.isSymbolicLink(file)) {
+            write(file, text);
+            return;
+        }
+        Path real = file.toRealPath();
+        // That directory is not chiddify's, so it keeps its permissions.
+        Path temporary = Files.createTempFile(real.getParent(), PREFIX, null, PosixFilePermissions.asFileAttribute(FILE));
+        LIVE.add(temporary);
+        try {
+            Files.writeString(temporary, text);
+            Files.setPosixFilePermissions(temporary, Files.getPosixFilePermissions(real));
+            Files.move(temporary, real, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            delete(temporary);
+        }
+    }
+
     /** A new private file in a directory, which the caller deletes with {@link #delete}. */
     public static Path temporary(Path directory, String text) throws IOException {
         directory(directory);

@@ -43,17 +43,18 @@ address gets. Press `R` afterwards: a running connection keeps the old rules unt
 The rules are lines in `~/.config/chiddify/rules.conf`, which `e` opens in your editor (`$VISUAL` or
 `$EDITOR`):
 
-    # an action (proxy, direct or block), what it is for, and the value
-    direct suffix example.com        the site and everything below it
-    direct domain www.example.com    only this name
-    block keyword ads                every name with this in it
-    direct ip 192.0.2.0/24           addresses
-    proxy port 6881-6889             ports
-    direct process ssh               a program, by its name or its full path
-    off direct suffix example.org    a rule that is switched off
+| Line | What it is for |
+|---|---|
+| `direct suffix example.com` | the site and everything below it |
+| `direct domain www.example.com` | only this name |
+| `block keyword ads` | every name with this in it |
+| `direct ip 192.0.2.0/24` | addresses |
+| `proxy port 6881-6889` | ports |
+| `direct process ssh` | a program, by its name or its full path |
+| `off direct suffix example.org` | a rule that is switched off |
 
-(The explanations on the right are not part of the file.) `direct example.com` is enough for a site, an
-address or a port.
+`direct example.com` is enough for a site, an address or a port. A line that starts with `#` is a comment;
+a comment cannot follow a rule on the same line.
 
 - Names of sites that are `direct` are also looked up directly, not through the server.
 - `ip` rules are for programs that connect to an address. When a program asks for a name, the name counts.

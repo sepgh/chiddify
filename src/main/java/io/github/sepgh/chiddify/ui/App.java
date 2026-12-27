@@ -16,7 +16,9 @@ import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.store.Rules;
 import io.github.sepgh.chiddify.store.Settings;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -73,6 +75,8 @@ final class App {
     private final Map<String, String> busy = new LinkedHashMap<>();
     private volatile int screen;
     private Overlay overlay;
+    private final Deque<Overlay> later = new ArrayDeque<>();
+    private Prompt answered;
     private Canvas canvas;
     private boolean ended;
     private Aside aside;
@@ -81,7 +85,7 @@ final class App {
 
     private State state = State.empty();
     private Settings settings = Settings.DEFAULT;
-    private Rules rules = new Rules(List.of(), List.of());
+    private Rules rules = new Rules(List.of(), List.of(), List.of());
     private List<CoreApi.Connection> connections = List.of();
     private boolean loaded;
     private Running running;
@@ -187,7 +191,7 @@ final class App {
     void report(String title, String... arguments) {
         work(title, title, () -> {
             String text = commands.run(List.of(arguments));
-            jobs.post(() -> open(new Reader(this, title, text.lines().toList())));
+            jobs.post(() -> openLater(new Reader(this, title, text.lines().toList())));
             return null;
         });
     }
@@ -293,8 +297,8 @@ final class App {
 
     void problem(String text) {
         say("✕ " + text, look.bad(), NOTICE_TIME * 2);
-        if (canvas != null && text.length() > 70 && overlay == null) {
-            open(new Reader(this, "Problem", List.of(text)));
+        if (canvas != null && text.length() > 70) {
+            openLater(new Reader(this, "Problem", List.of(text)));
         }
     }
 
@@ -308,6 +312,21 @@ final class App {
         overlay = box;
     }
 
+    /** For boxes that the user did not just ask for: they wait until nothing else is open and nobody types. */
+    void openLater(Overlay box) {
+        later.add(box);
+    }
+
+    /** Runs what follows an answer. When that fails, the question comes back with the answer in it. */
+    void answer(Prompt prompt, Runnable then) {
+        answered = prompt;
+        try {
+            then.run();
+        } finally {
+            answered = null;
+        }
+    }
+
     void close() {
         overlay = null;
     }
@@ -316,7 +335,13 @@ final class App {
 
     /** @param work returns what to tell the user when it is done, or null */
     void work(String kind, String label, Supplier<String> work) {
+        Prompt from = answered;
         if (busy.containsKey(kind)) {
+            if (from != null) {
+                from.failed("Wait: " + busy.get(kind).toLowerCase(java.util.Locale.ROOT) + ". Then press Enter again");
+                open(from);
+                return;
+            }
             say("Wait: " + busy.get(kind).toLowerCase(java.util.Locale.ROOT), look.warning(), NOTICE_TIME);
             return;
         }
@@ -331,9 +356,9 @@ final class App {
                     }
                 };
             } catch (Failure e) {
-                result = () -> problem(e.getMessage());
+                result = () -> failed(from, e.getMessage());
             } catch (RuntimeException e) {
-                result = () -> problem("this is a bug: " + e);
+                result = () -> failed(from, "this is a bug: " + e);
             }
             Runnable last = result;
             jobs.post(() -> {
@@ -343,6 +368,19 @@ final class App {
                 lookForConnection.run();
             });
         });
+    }
+
+    private void failed(Prompt from, String text) {
+        if (from == null) {
+            problem(text);
+            return;
+        }
+        from.failed(text);
+        if (overlay == null) {
+            open(from);
+        } else {
+            openLater(from);
+        }
     }
 
     void toggleConnection() {
@@ -364,10 +402,11 @@ final class App {
     }
 
     void restart() {
-        if (running == null) {
+        if (state.active().isEmpty()) {
             toggleConnection();
             return;
         }
+        // Also without a known connection: this is what helps when the core runs and cannot be reached.
         work(CONNECTION, "Connecting again", () -> {
             actions.restart();
             return "Connected again";
@@ -459,7 +498,7 @@ final class App {
 
     private void add(String text) {
         work(PROFILES, "Adding", () -> {
-            Input input = Actions.read(Actions.content(text.strip()));
+            Input input = Actions.read(actions.typed(text.strip()));
             Actions.Added result;
             if (input instanceof Input.Subscription subscription) {
                 Optional<Profile> known = actions.known(subscription);
@@ -471,7 +510,7 @@ final class App {
                 result = actions.add((Input.Entries) input, null);
             }
             if (!result.rejected().isEmpty()) {
-                jobs.post(() -> open(new Reader(this, "Left out", rejected(result.rejected()))));
+                jobs.post(() -> openLater(new Reader(this, "Left out", rejected(result.rejected()))));
             }
             if (result.added() + result.known() == 0) {
                 throw new Failure("Nothing was added");
@@ -650,7 +689,12 @@ final class App {
         canvas.text(0, 2, width, "├" + "─".repeat(width - 2) + "┤", look.border());
         Rect body = new Rect(1, 3, width - 2, area.height() - 5);
         screens.get(screen).render(canvas, body);
+        if (overlay == null && !screens.get(screen).typing()) {
+            overlay = later.poll();
+        }
         if (overlay != null) {
+            // Clicks beside the box must not reach the screen behind it.
+            canvas.onClick(body, () -> { });
             overlay.render(canvas, body);
         }
         message(width, area.height() - 2);

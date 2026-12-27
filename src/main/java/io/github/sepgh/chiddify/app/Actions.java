@@ -197,6 +197,12 @@ public class Actions {
         return new Importer(new CoreParser(binary(), paths.core()));
     }
 
+    /** Like {@link #content}, for text that no shell has seen: it knows ~ for the home directory. */
+    public String typed(String what) {
+        String home = env.get("HOME");
+        return content(what.startsWith("~/") && home != null ? home + what.substring(1) : what);
+    }
+
     /** The input itself, or what is in the file that it names. */
     public static String content(String what) {
         try {

@@ -4,6 +4,7 @@ import dev.tamboui.buffer.Buffer;
 import dev.tamboui.layout.Rect;
 import dev.tamboui.style.Style;
 import dev.tamboui.text.CharWidth;
+import io.github.sepgh.chiddify.Text;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,14 +30,14 @@ final class Canvas {
         if (width <= 0 || y < 0 || y >= buffer.height()) {
             return x;
         }
-        String cut = cut(text, width);
+        String cut = cut(Text.visible(text), width);
         buffer.setString(x, y, cut, style);
         return x + CharWidth.of(cut);
     }
 
     /** Writes text that ends before column {@code end}. Returns the column where it starts. */
     int right(int end, int y, int width, String text, Style style) {
-        String cut = cut(text, width);
+        String cut = cut(Text.visible(text), width);
         int x = end - CharWidth.of(cut);
         buffer.setString(x, y, cut, style);
         return x;

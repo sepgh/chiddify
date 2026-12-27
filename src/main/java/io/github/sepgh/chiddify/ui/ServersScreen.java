@@ -256,7 +256,8 @@ final class ServersScreen implements Screen {
                     canvas.look().secondary());
             return;
         }
-        rows.render(canvas, list, found.size(), (i, row, selected) -> paint(canvas, found.get(i), row), this::openSelected);
+        rows.render(canvas, list, found.size(), (i, row, selected) -> paint(canvas, found.get(i), row), this::openSelected,
+                () -> remember(found));
         remember(found);
     }
 

@@ -1,6 +1,7 @@
 package io.github.sepgh.chiddify.ui;
 
 import dev.tamboui.backend.panama.PanamaBackend;
+import dev.tamboui.terminal.KeyboardProtocol;
 import dev.tamboui.tui.TuiConfig;
 import dev.tamboui.tui.TuiRunner;
 import dev.tamboui.tui.event.Event;
@@ -27,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import sun.misc.Signal;
+import sun.misc.SignalHandler;
 
 /** The full-screen interface in a terminal. */
 public final class Ui implements App.Jobs {
@@ -96,7 +99,7 @@ public final class Ui implements App.Jobs {
     private void show(App app) throws Exception {
         PanamaBackend terminal = new PanamaBackend();
         try (TuiRunner now = TuiRunner.create(TuiConfig.builder().backend(terminal).mouseCapture(true).bracketedPaste(true)
-                .noTick().pollTimeout(Duration.ofMillis(250)).build())) {
+                .keyboardProtocol(KeyboardProtocol.LEGACY).noTick().pollTimeout(Duration.ofMillis(250)).build())) {
             synchronized (changes) {
                 runner = now;
                 backend = terminal;
@@ -165,9 +168,18 @@ public final class Ui implements App.Jobs {
                 }
                 long before = app.actions().changed();
                 String editor = env.getOrDefault("VISUAL", env.getOrDefault("EDITOR", ""));
-                int code = new ProcessBuilder("/bin/sh", "-c", editor.isBlank()
+                // Ctrl+C is for the editor now. A handler that does nothing is not passed on to it, unlike ignoring.
+                SignalHandler interrupt = Signal.handle(new Signal("INT"), signal -> { });
+                SignalHandler quit = Signal.handle(new Signal("QUIT"), signal -> { });
+                int code;
+                try {
+                    code = new ProcessBuilder("/bin/sh", "-c", editor.isBlank()
                         ? "for e in editor nano vi; do command -v $e >/dev/null && exec $e \"$1\"; done; exit 127"
                         : editor + " \"$1\"", "sh", edit.file().toString()).inheritIO().start().waitFor();
+                } finally {
+                    Signal.handle(new Signal("INT"), interrupt);
+                    Signal.handle(new Signal("QUIT"), quit);
+                }
                 if (code == 127) {
                     app.problem("There is no editor. Set EDITOR to the one you want");
                     return;

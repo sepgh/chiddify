@@ -73,9 +73,9 @@ final class ProfilesScreen implements Screen {
         if (to >= 0 && to < all().size()) {
             app.work(App.PROFILES, "Saving", () -> {
                 app.actions().move(profile, by);
+                app.jobs().post(() -> rows.select(to));
                 return null;
             });
-            rows.select(to);
         }
     }
 

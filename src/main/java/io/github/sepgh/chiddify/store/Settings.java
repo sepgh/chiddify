@@ -67,7 +67,7 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
             if (!found) {
                 lines.add(line);
             }
-            SafeFiles.write(file, String.join("\n", lines) + "\n");
+            SafeFiles.writeOwn(file, String.join("\n", lines) + "\n");
         } catch (IOException e) {
             throw new Failure("cannot write " + file + ": " + e.getMessage());
         }

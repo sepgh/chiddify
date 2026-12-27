@@ -27,7 +27,8 @@ class RulesTest {
             assertEquals(pair[1], Rule.parse(pair[1]).toString());
         }
         for (String bad : List.of("allow example.com", "direct", "direct firefox", "direct ip 1.2.3.4/33", "direct ip 1.2.3.400",
-                "direct ip nope", "block port 70000", "block port 9-3", "direct domain a b", "direct country x", "direct ip")) {
+                "direct ip nope", "block port 70000", "block port 9-3", "direct domain a b", "direct country x", "direct ip", "direct 010.0.0.1", "direct ip 1.2.3.4/024", "direct 300.1.1.1", "direct 10.0.0",
+                "direct process ssh # work", "direct process firefox           a program")) {
             assertThrows(IllegalArgumentException.class, () -> Rule.parse(bad), bad);
         }
     }
@@ -54,6 +55,31 @@ class RulesTest {
                 Files.readString(file));
         Files.writeString(file, "direct example.com\nnope\n");
         assertTrue(assertThrows(Failure.class, () -> Rules.read(file)).getMessage().contains("line 2"));
+    }
+
+    @Test
+    void deletingKeepsTheComments() throws Exception {
+        Path file = home.resolve("rules.conf");
+        Files.writeString(file, "# about this file\n\n# mine\n#direct old.example\ndirect a.example\n# b\ndirect b.example\n");
+        Rules.read(file).without(0).write(file);
+        assertEquals("# about this file\n\n# mine\n#direct old.example\n# b\ndirect suffix b.example\n", Files.readString(file));
+        Rules.read(file).without(0).write(file);
+        assertEquals("# about this file\n\n# mine\n#direct old.example\n# b\n", Files.readString(file));
+        Files.writeString(file, "# about this file\n\n");
+        Rules.read(file).with(0, Rule.parse("block 25")).write(file);
+        assertEquals("# about this file\n\nblock port 25\n", Files.readString(file));
+    }
+
+    @Test
+    void aLinkedFileStaysLinked() throws Exception {
+        Path real = Files.createDirectory(home.resolve("dotfiles")).resolve("mine.conf");
+        Files.writeString(real, "port = 3000\n");
+        var permissions = Files.getPosixFilePermissions(real.getParent());
+        Path file = Files.createSymbolicLink(home.resolve("settings.conf"), real);
+        Settings.write(file, "port", "4000");
+        assertTrue(Files.isSymbolicLink(file));
+        assertEquals("port = 4000\n", Files.readString(real));
+        assertEquals(permissions, Files.getPosixFilePermissions(real.getParent()));
     }
 
     @Test

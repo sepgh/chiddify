@@ -11,8 +11,10 @@ import java.util.List;
 /**
  * The user's rules file: a rule on each line, the first one that fits counts, with # for comments. A comment belongs to
  * the rule below it and moves with it.
+ *
+ * @param start the comments at the start of the file up to the first empty line, which belong to no rule
  */
-public record Rules(List<Entry> entries, List<String> end) {
+public record Rules(List<String> start, List<Entry> entries, List<String> end) {
     public record Entry(List<String> comments, Rule rule) {}
 
     public static Rules read(Path file) {
@@ -23,11 +25,16 @@ public record Rules(List<Entry> entries, List<String> end) {
             throw new Failure("cannot read " + file + ": " + e.getMessage());
         }
         List<Entry> entries = new ArrayList<>();
+        List<String> start = new ArrayList<>();
         List<String> comments = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i).strip();
             if (line.isEmpty() || line.startsWith("#")) {
                 comments.add(line);
+                if (line.isEmpty() && entries.isEmpty() && start.isEmpty()) {
+                    start.addAll(comments);
+                    comments.clear();
+                }
                 continue;
             }
             try {
@@ -37,7 +44,7 @@ public record Rules(List<Entry> entries, List<String> end) {
                 throw new Failure(file + ", line " + (i + 1) + ": " + e.getMessage());
             }
         }
-        return new Rules(List.copyOf(entries), List.copyOf(comments));
+        return new Rules(List.copyOf(start), List.copyOf(entries), List.copyOf(comments));
     }
 
     public List<Rule> rules() {
@@ -51,30 +58,38 @@ public record Rules(List<Entry> entries, List<String> end) {
         } else {
             changed.set(index, new Entry(changed.get(index).comments(), rule));
         }
-        return new Rules(List.copyOf(changed), end);
+        return new Rules(start, List.copyOf(changed), end);
     }
 
     public Rules without(int index) {
         List<Entry> changed = new ArrayList<>(entries);
-        changed.remove(index);
-        return new Rules(List.copyOf(changed), end);
+        // The comments stay: they can be about more than this rule.
+        List<String> comments = new ArrayList<>(changed.remove(index).comments());
+        if (index == changed.size()) {
+            comments.addAll(end);
+            return new Rules(start, List.copyOf(changed), List.copyOf(comments));
+        }
+        comments.addAll(changed.get(index).comments());
+        changed.set(index, new Entry(List.copyOf(comments), changed.get(index).rule()));
+        return new Rules(start, List.copyOf(changed), end);
     }
 
     public Rules moved(int from, int to) {
         List<Entry> changed = new ArrayList<>(entries);
         changed.add(to, changed.remove(from));
-        return new Rules(List.copyOf(changed), end);
+        return new Rules(start, List.copyOf(changed), end);
     }
 
     public void write(Path file) {
         StringBuilder text = new StringBuilder();
+        start.forEach(c -> text.append(c).append('\n'));
         for (Entry entry : entries) {
             entry.comments().forEach(c -> text.append(c).append('\n'));
             text.append(entry.rule()).append('\n');
         }
         end.forEach(c -> text.append(c).append('\n'));
         try {
-            SafeFiles.write(file, text.toString());
+            SafeFiles.writeOwn(file, text.toString());
         } catch (IOException e) {
             throw new Failure("cannot write " + file + ": " + e.getMessage());
         }

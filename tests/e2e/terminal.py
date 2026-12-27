@@ -145,7 +145,7 @@ def editor():
     with tempfile.TemporaryDirectory() as home:
         script = os.path.join(home, "my editor")
         with open(script, "w") as file:
-            file.write('#!/bin/sh\nstty -a | grep -q " icanon" || exit 1\necho EDITING\nread line\necho "$line" >> "$1"\n')
+            file.write('#!/bin/sh\ntrap : INT\nstty -a | grep -q " icanon" || exit 1\necho EDITING\nread line || read line\necho "$line" >> "$1"\n')
         os.chmod(script, 0o755)
         session = Session(home, 100, 30, EDITOR=f"'{script}'")
         try:
@@ -155,6 +155,9 @@ def editor():
             session.write(b"e")
             assert session.read(b"EDITING"), "the editor did not get a normal terminal"
             assert OFF in session.output, "the editor runs inside the interface"
+            session.write(b"\x03")
+            session.read(seconds=0.5)
+            assert session.process.poll() is None, "Ctrl-C in the editor ended chiddify"
             session.write(b"block ads.example\n")
             assert session.read(ON), "the interface did not come back"
             assert "ads.example" in session.screen(101, 30), "the new rule is not shown"
