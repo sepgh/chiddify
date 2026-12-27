@@ -13,7 +13,7 @@ chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
 **Status: early development.** The commands work in proxy mode. The full-screen
-interface, TUN mode and built-in updates are not there yet.
+interface and TUN mode are not there yet.
 
 ## Install
 
@@ -28,6 +28,9 @@ If there is no release yet, [build it yourself](docs/building.md). Then:
     chiddify up
     chiddify status
 
+Later, `chiddify update` looks for a new version, checks its signature, and installs it after
+you agree. `chiddify update --rollback` returns to the version before.
+
 ## Documentation
 
 - [First connection](docs/first-connection.md)
@@ -39,7 +42,8 @@ If there is no release yet, [build it yourself](docs/building.md). Then:
 
 ## Privacy
 
-chiddify sends no telemetry.
+chiddify sends no telemetry. It contacts GitHub only when you run `chiddify update`, through the
+connection when there is one.
 
 hiddify-core looks up in which country your servers are. When a server passes a
 delay test, which happens at every connection and in `chiddify test`, the core asks
@@ -48,3 +52,8 @@ It asks them through that server. The sites see the server's address, and the co
 may also ask them about the address you connect to, if that is a different one. They
 do not see yours: chiddify sets the core up so that it cannot ask them without a
 server. The core has no switch to turn the lookups off.
+
+## Licence
+
+chiddify is under the [MIT licence](LICENSE). hiddify-core is a separate program under GPL-3.0; the
+package includes it unchanged, with its licence.

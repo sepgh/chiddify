@@ -368,7 +368,8 @@ chiddify itself sends no telemetry. Its only own request is the update check.
 ## Updates [owner: must check, verify and update]
 
 Releases are published on GitHub. An installed copy finds, verifies and installs
-them itself. [proposed]
+them itself. The commands and signing are built; the daily check and the notices come with the
+interface and the timer.
 
 ### What a release contains
 
@@ -392,19 +393,20 @@ built in as well, so the first can be replaced.
 
 ### Installing
 
-1. Download to the cache directory.
-2. Check the signature, then the size and SHA-256.
-3. Show the version and notes, and ask.
+1. Read `release.json` and check its signature.
+2. Show the version and notes, and ask.
+3. Download to the cache directory, and check the size and SHA-256.
 4. Ask for elevation for this step only. The elevated part copies the package to
-   a directory only root can write, **verifies it again**, and runs `apt install`
+   a directory only root can write, **verifies it again**, and runs `apt-get install`
    on that copy, so the file cannot be swapped after the check.
-5. The current connection keeps running on the old core. chiddify offers to
-   reconnect to use the new one.
+5. The current connection keeps running on the old core. chiddify says how to
+   reconnect with the new one.
 
 - A version older than the installed one is refused, even when correctly signed.
-- The last installed package is kept. `chiddify update --rollback` returns to it.
+- The package of the version before is kept in `/var/lib/chiddify`, and downloaded before the
+  first update. `chiddify update --rollback` returns to it, also without a network.
 - Stored files carry a format number. They are copied before a migration, and a
-  rollback restores that copy.
+  rollback restores that copy. (No migration exists yet, so this is not built.)
 - Any failure leaves the installed version untouched and says what went wrong.
 - Every chiddify version pins one hiddify-core by checksum and carries it in the package. The
   app never downloads a core and never uses one from `PATH`. [owner]
@@ -418,12 +420,13 @@ chiddify update --rollback        return to the previous version
 
 ### Publishing a release
 
-One script, `scripts/release.sh VERSION`, documented in `docs/releasing.md`:
+Described in `docs/releasing.md`:
 
-1. Run all tests and build the package in a Debian 13 container.
-2. In the VM, install the previous release and update to the new one.
-3. Sign with a key that stays on the owner's machine and never goes to GitHub.
-4. Create a draft release. The owner looks at it and publishes it.
+1. A workflow on GitHub runs all tests, builds the package in a Debian 13 container, updates
+   from it to a newer copy, and creates a draft release.
+2. `scripts/sign-release.sh VERSION` checks the draft and signs it with a key that stays on the
+   owner's machine and never goes to GitHub.
+3. The owner looks at the draft and publishes it.
 
 If both keys are lost, users have to install the next version by hand, so the
 spare key is stored offline, away from the first.
@@ -440,8 +443,8 @@ same packages. It is not in v1 because it needs hosting and a second signing set
 - No `curl | sh`, snap or flatpak.
 - The README documents the optional shortcut `Super+w = run chiddify` for
   `~/.config/cui/keys.conf`, applied with `cui-keys apply`.
-- hiddify-core is GPL-3.0 and runs as a separate program. The licence of chiddify
-  itself is open; cui-linux uses MIT.
+- hiddify-core is GPL-3.0 and runs as a separate program. chiddify itself
+  is under MIT, like cui-linux. [owner]
 
 ## Budgets [proposed]
 

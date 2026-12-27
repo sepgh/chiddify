@@ -24,16 +24,18 @@ import io.github.sepgh.chiddify.store.Settings;
 import io.github.sepgh.chiddify.store.StateStore;
 import io.github.sepgh.chiddify.sub.Fetcher;
 import io.github.sepgh.chiddify.sub.Updater;
+import io.github.sepgh.chiddify.update.Checksum;
+import io.github.sepgh.chiddify.update.Installer;
+import io.github.sepgh.chiddify.update.ReleaseSite;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -88,10 +90,18 @@ final class Commands {
             case "sub" -> sub(rest);
             case "logs" -> logs(new Arguments(command, rest, Set.of("-f"), Set.of()));
             case "env" -> variables(new Arguments(command, rest, Set.of(), Set.of()));
+            case "update" -> updates().update(new Arguments(command, rest,
+                    Set.of(JSON, "--check", "--rollback", "--yes"), Set.of()));
+            case UpdateCommand.AS_ROOT -> updates().asRoot(rest);
             case "doctor" -> doctor(new Arguments(command, rest, Set.of(JSON), Set.of()));
             default -> throw new Failure(Failure.USAGE,
                     "unknown command \"" + Text.name(command) + "\"; see: chiddify --help");
         };
+    }
+
+    private UpdateCommand updates() {
+        return new UpdateCommand(paths, in, out, () -> new ReleaseSite(Version.UPDATE_URL, Version.UPDATE_KEYS, proxy()),
+                new Installer(), () -> running().isPresent());
     }
 
     private Path binary() {
@@ -704,19 +714,12 @@ final class Commands {
     /** Only the core that this chiddify was tested with is fine. */
     private static String coreVersion(Path binary) {
         try (InputStream in = Files.newInputStream(binary)) {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] part = new byte[1 << 16];
-            for (int n; (n = in.read(part)) >= 0;) {
-                digest.update(part, 0, n);
-            }
-            if (!HexFormat.of().formatHex(digest.digest()).equals(Version.CORE_SHA256)) {
+            if (!Checksum.copy(in, OutputStream.nullOutputStream(), Long.MAX_VALUE).equals(Version.CORE_SHA256)) {
                 throw new Failure(binary + " is not the hiddify-core " + Version.CORE + " that this chiddify was tested with");
             }
             return "hiddify-core " + Version.CORE + " in " + binary.getParent();
         } catch (IOException e) {
             throw new Failure("cannot read " + binary + ": " + e.getMessage());
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
         }
     }
 }

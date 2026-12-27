@@ -72,3 +72,5 @@ jobs:
         run: tests/e2e/user-session.sh
       - name: Install the package, use it, and remove it
         run: tests/e2e/package.sh build/*.deb "$RUNNER_TEMP/xray/xray"
+      - name: Update, refuse bad updates, and return
+        run: tests/e2e/update.sh build/*.deb

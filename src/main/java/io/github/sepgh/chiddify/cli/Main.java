@@ -34,6 +34,11 @@ public final class Main {
               sub update [NAME] [--due] [--json]
               sub remove|enable|disable NAME
 
+            chiddify itself
+              update [--yes]         look for a new version, check it and install it
+              update --check [--json]
+              update --rollback      return to the version before
+
             Help
               logs [-f]              show the core's log
               doctor [--json]        look for problems

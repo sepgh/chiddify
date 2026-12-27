@@ -37,4 +37,10 @@ servers can stay on the first computer, started with `10.0.2.2` and without a la
 
     ./package.sh chiddify_0.1.0_amd64.deb - 10.0.2.2
 
+`tests/e2e/update.sh` installs a copy of the package that trusts a key made for the test, updates it
+from a releases page on the same computer, offers it changed files, and returns to the first
+version. It changes the system too, and needs only the package:
+
+    tests/e2e/update.sh build/chiddify_0.1.0_amd64.deb
+
 GitHub runs all of this for every pull request, except for the VM.
