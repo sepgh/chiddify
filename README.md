@@ -15,6 +15,8 @@ Hiddify team.
 **Status: early development.** The commands work in proxy mode. The full-screen
 interface and TUN mode are not there yet.
 
+![chiddify connected, on the cui-linux home screen](docs/screenshots/home.png)
+
 ## Install
 
 On Debian 13 (64-bit Intel or AMD), download the package from the
@@ -30,6 +32,15 @@ If there is no release yet, [build it yourself](docs/building.md). Then:
 
 Later, `chiddify update` looks for a new version, checks its signature, and installs it after
 you agree. `chiddify update --rollback` returns to the version before.
+
+## Screenshots
+
+chiddify 0.1.0 in cui-linux, with demo servers.
+
+| | |
+|---|---|
+| ![Adding a subscription and connecting](docs/screenshots/connect.png) Add a subscription and connect | ![Testing and listing servers](docs/screenshots/servers.png) Test and list servers |
+| ![The self-check and an update check](docs/screenshots/update.png) Self-check and updates | |
 
 ## Documentation
 
