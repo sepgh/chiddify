@@ -54,6 +54,10 @@ public record Server(String id, String name, boolean endpoint, Map<String, Objec
         return (security + " " + over).strip();
     }
 
+    public Server withName(String value) {
+        return new Server(id, value, endpoint, outbound, detour, helper, favourite);
+    }
+
     public Server withFavourite(boolean value) {
         return new Server(id, name, endpoint, outbound, detour, helper, value);
     }

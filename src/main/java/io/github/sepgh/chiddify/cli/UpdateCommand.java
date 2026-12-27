@@ -2,6 +2,7 @@ package io.github.sepgh.chiddify.cli;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.Text;
+import io.github.sepgh.chiddify.Units;
 import io.github.sepgh.chiddify.Version;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.store.Paths;
@@ -90,7 +91,7 @@ final class UpdateCommand {
     private void show(Release release) {
         out.line(out.paint(Out.ACCENT, "chiddify " + Text.clean(release.version())) + " is available, from "
                 + Text.clean(release.date()) + ". You have " + Version.CURRENT + ".");
-        out.line("It comes with hiddify-core " + Text.clean(release.core()) + ". Download: " + Out.bytes(release.size()) + ".");
+        out.line("It comes with hiddify-core " + Text.clean(release.core()) + ". Download: " + Units.bytes(release.size()) + ".");
         if (!release.notes().isBlank()) {
             out.line("");
             release.notes().strip().lines().forEach(line -> out.line("  " + Text.clean(line)));

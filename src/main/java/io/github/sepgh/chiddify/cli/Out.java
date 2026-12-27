@@ -17,7 +17,7 @@ final class Out {
     static final int SUCCESS = 2;
     static final int WARNING = 3;
     static final int ACCENT = 4;
-    static final int HINT = 8;
+    static final int SECONDARY = 7;
 
     private final PrintStream out;
     private final PrintStream err;
@@ -40,7 +40,7 @@ final class Out {
     }
 
     void field(String name, String value) {
-        out.println(paint(HINT, Text.fit(name, 10)) + value);
+        out.println(paint(SECONDARY, Text.fit(name, 10)) + value);
     }
 
     /** A remark for a person. It goes to standard error, so that piped output holds results only. */
@@ -102,31 +102,5 @@ final class Out {
             }
             out.println(line.toString().stripTrailing());
         }
-    }
-
-    static String bytes(long bytes) {
-        if (bytes < 1000) {
-            return bytes + " B";
-        }
-        double value = bytes;
-        int unit = -1;
-        do {
-            value /= 1000;
-            unit++;
-        } while (value >= 999.95 && unit < 4);
-        return String.format(Locale.ROOT, "%.1f %s", value, List.of("kB", "MB", "GB", "TB", "PB").get(unit));
-    }
-
-    static String duration(long seconds) {
-        long minutes = Math.max(seconds, 0) / 60;
-        if (minutes < 1) {
-            return "less than a minute";
-        }
-        long hours = minutes / 60;
-        long days = hours / 24;
-        if (days > 0) {
-            return days + " d " + hours % 24 + " h";
-        }
-        return hours > 0 ? hours + " h " + minutes % 60 + " min" : minutes + " min";
     }
 }

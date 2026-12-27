@@ -2,28 +2,19 @@ package io.github.sepgh.chiddify.cli;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.Text;
+import io.github.sepgh.chiddify.Units;
 import io.github.sepgh.chiddify.Version;
+import io.github.sepgh.chiddify.app.Actions;
 import io.github.sepgh.chiddify.core.CoreApi;
-import io.github.sepgh.chiddify.core.CoreBinary;
-import io.github.sepgh.chiddify.core.CoreService;
 import io.github.sepgh.chiddify.core.CoreService.Running;
-import io.github.sepgh.chiddify.core.Tester;
-import io.github.sepgh.chiddify.importer.CoreParser;
-import io.github.sepgh.chiddify.importer.ImportResult;
-import io.github.sepgh.chiddify.importer.Importer;
 import io.github.sepgh.chiddify.importer.Input;
-import io.github.sepgh.chiddify.importer.InputReader;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rejected;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.model.Usage;
-import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.Settings;
-import io.github.sepgh.chiddify.store.StateStore;
-import io.github.sepgh.chiddify.sub.Fetcher;
-import io.github.sepgh.chiddify.sub.Updater;
 import io.github.sepgh.chiddify.update.Checksum;
 import io.github.sepgh.chiddify.update.Installer;
 import io.github.sepgh.chiddify.update.ReleaseSite;
@@ -34,17 +25,13 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -56,22 +43,16 @@ import java.util.stream.Collectors;
 
 /** What each command does. */
 final class Commands {
-    /** The profile for servers that were added by hand. */
-    static final String LOCAL = "local";
-    private static final String LOCAL_NAME = "My servers";
-    private static final int LARGEST = 20 * 1024 * 1024;
     private static final String JSON = "--json";
 
     private final Map<String, String> env;
-    private final Paths paths;
-    private final StateStore store;
+    private final Actions actions;
     private final InputStream in;
     private final Out out;
 
     Commands(Map<String, String> env, InputStream in, Out out) {
         this.env = env;
-        this.paths = Paths.of(env);
-        this.store = new StateStore(paths);
+        this.actions = new Actions(env);
         this.in = in;
         this.out = out;
     }
@@ -100,29 +81,13 @@ final class Commands {
     }
 
     private UpdateCommand updates() {
-        return new UpdateCommand(paths, in, out, () -> new ReleaseSite(Version.UPDATE_URL, Version.UPDATE_KEYS, proxy()),
-                new Installer(), () -> running().isPresent());
-    }
-
-    private Path binary() {
-        return CoreBinary.find(env);
-    }
-
-    /** Only {@code start} needs the core's program, so the rest works without it. */
-    private CoreService service(boolean toStart) {
-        return new CoreService(toStart ? binary() : null, paths, env.getOrDefault("CHIDDIFY_UNIT", "chiddify"));
-    }
-
-    private Settings settings() {
-        return Settings.read(paths.settingsFile());
-    }
-
-    private Importer importer() {
-        return new Importer(new CoreParser(binary(), paths.core()));
+        return new UpdateCommand(actions.paths(), in, out,
+                () -> new ReleaseSite(Version.UPDATE_URL, Version.UPDATE_KEYS, actions.proxy()),
+                new Installer(), () -> actions.runningIfKnown().isPresent());
     }
 
     private Running connected() {
-        return service(false).running().orElseThrow(() -> new Failure(Failure.NOT_CONNECTED,
+        return actions.running().orElseThrow(() -> new Failure(Failure.NOT_CONNECTED,
                 "not connected; connect with: chiddify up"));
     }
 
@@ -130,46 +95,26 @@ final class Commands {
 
     private int up(Arguments arguments) {
         arguments.none();
-        CoreService service = service(true);
-        State state = store.read();
-        Settings settings = settings();
-        Running running = service.exclusively(() -> service.running().isPresent() ? null : service.start(state, settings));
-        if (running == null) {
+        Optional<Running> running = actions.up();
+        if (running.isEmpty()) {
             out.line("Already connected.");
             return 0;
         }
-        out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(state) + ".");
-        out.line("Proxy for HTTP and SOCKS5: 127.0.0.1:" + running.proxyPort());
+        out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(actions.state()) + ".");
+        out.line("Proxy for HTTP and SOCKS5: 127.0.0.1:" + running.get().proxyPort());
         return 0;
     }
 
     private int down(Arguments arguments) {
         arguments.none();
-        CoreService service = service(false);
-        boolean was = service.exclusively(() -> {
-            boolean exists = service.exists();
-            service.stop();
-            return exists;
-        });
-        out.line(was ? "Disconnected." : "Not connected.");
+        out.line(actions.down() ? "Disconnected." : "Not connected.");
         return 0;
     }
 
     private int restart(Arguments arguments) {
         arguments.none();
-        CoreService service = service(true);
-        State state = store.read();
-        Settings settings = settings();
-        restart(service, state, settings);
-        out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(state) + ".");
+        out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(actions.restart()) + ".");
         return 0;
-    }
-
-    private static void restart(CoreService service, State state, Settings settings) {
-        service.exclusively(() -> {
-            service.stop();
-            return service.start(state, settings);
-        });
     }
 
     private static String chosen(State state) {
@@ -178,8 +123,8 @@ final class Commands {
 
     private int status(Arguments arguments) {
         arguments.none();
-        State state = store.read();
-        Optional<Running> running = service(false).running();
+        State state = actions.state();
+        Optional<Running> running = actions.running();
         if (running.isEmpty()) {
             if (arguments.has(JSON)) {
                 out.json(Json.object("connected", false, "mode", state.mode(), "selected", selectedName(state)));
@@ -206,12 +151,12 @@ final class Commands {
                         "download_speed", speed.down(), "connections", (long) totals.connections()));
                 return 0;
             }
-            out.line(out.paint(Out.SUCCESS, "Connected") + " for " + Out.duration(uptime));
+            out.line(out.paint(Out.SUCCESS, "Connected") + " for " + Units.duration(uptime));
             out.field("Server", (name == null ? "not chosen yet" : name) + (state.selected().equals(State.AUTO) ? " (automatic)" : ""));
             out.field("Mode", state.mode());
             out.field("Proxy", "127.0.0.1:" + core.proxyPort() + " (HTTP and SOCKS5)");
-            out.field("Speed", "down " + Out.bytes(speed.down()) + "/s, up " + Out.bytes(speed.up()) + "/s");
-            out.field("Traffic", "down " + Out.bytes(totals.down()) + ", up " + Out.bytes(totals.up()));
+            out.field("Speed", "down " + Units.bytes(speed.down()) + "/s, up " + Units.bytes(speed.up()) + "/s");
+            out.field("Traffic", "down " + Units.bytes(totals.down()) + ", up " + Units.bytes(totals.up()));
             return 0;
         }
     }
@@ -222,18 +167,9 @@ final class Commands {
 
     private int use(Arguments arguments) {
         String wanted = arguments.one("which server, or \"auto\"");
-        String id = wanted.equals(State.AUTO) ? State.AUTO : find(store.read(), wanted).id();
-        State state = store.update(s -> s.withSelected(id));
-        Optional<Running> running = service(false).running();
-        if (running.isPresent()) {
-            try (CoreApi api = new CoreApi(running.get().endpoint())) {
-                api.select(id);
-            } catch (Failure e) {
-                // The server was added after the core started.
-                restart(service(true), state, settings());
-            }
-        }
-        out.line("Using " + chosen(state) + (running.isPresent() ? "." : " at the next connection."));
+        String id = wanted.equals(State.AUTO) ? State.AUTO : find(actions.state(), wanted).id();
+        boolean connected = actions.use(id);
+        out.line("Using " + chosen(actions.state()) + (connected ? "." : " at the next connection."));
         return 0;
     }
 
@@ -242,12 +178,7 @@ final class Commands {
         if (!State.MODES.contains(wanted)) {
             throw arguments.usage("the mode is one of " + String.join(", ", State.MODES));
         }
-        store.update(s -> s.withMode(wanted));
-        service(false).running().ifPresent(r -> {
-            try (CoreApi api = new CoreApi(r.endpoint())) {
-                api.mode(wanted);
-            }
-        });
+        actions.mode(wanted);
         out.line("Mode: " + wanted);
         return 0;
     }
@@ -277,7 +208,7 @@ final class Commands {
 
     private int list(Arguments arguments) {
         arguments.none();
-        State state = store.read();
+        State state = actions.state();
         List<Profile> profiles = arguments.has("--profile") ? List.of(profile(state, arguments.value("--profile")))
                 : state.profiles().stream().filter(Profile::enabled).toList();
         List<List<String>> rows = new ArrayList<>();
@@ -309,7 +240,7 @@ final class Commands {
         if (wanted != null && arguments.has("--all")) {
             throw arguments.usage("give a name or --all, not both");
         }
-        State state = store.read();
+        State state = actions.state();
         List<Server> servers;
         if (wanted != null) {
             servers = List.of(find(state, wanted));
@@ -319,7 +250,7 @@ final class Commands {
             servers = List.of(find(state, state.selected()));
         }
         Map<String, OptionalLong> delays = new HashMap<>();
-        new Tester(binary(), paths).test(servers, state, settings(), service(false).running(), (server, delay) -> {
+        actions.test(servers, (server, delay) -> {
             delays.put(server.id(), delay);
             out.progress(delays.size(), servers.size());
         });
@@ -339,7 +270,7 @@ final class Commands {
 
     private int add(Arguments arguments) {
         String what = arguments.one("a link, a file, or - for standard input");
-        Input input = InputReader.read(content(what));
+        Input input = Actions.read(content(what));
         String name = arguments.has("--name") ? Text.name(arguments.value("--name")) : null;
         if (name != null && name.isEmpty()) {
             throw arguments.usage("the name is empty");
@@ -357,114 +288,44 @@ final class Commands {
 
     private String content(String what) {
         try {
-            if (what.equals("-")) {
-                return text(in);
-            }
-            if (!what.contains("://") && what.length() < 4096 && what.indexOf('\n') < 0) {
-                Path file = Path.of(what);
-                if (Files.isRegularFile(file)) {
-                    try (InputStream stream = Files.newInputStream(file)) {
-                        return text(stream);
-                    }
-                }
-                if (what.contains("/") || what.matches("(?i).*\\.(txt|ya?ml|json|conf)")) {
-                    if (Text.base64(what).isEmpty()) {
-                        throw new Failure("there is no file " + Text.name(what));
-                    }
-                }
-            }
-            return what;
-        } catch (InvalidPathException e) {
-            return what;
+            return what.equals("-") ? Actions.text(in) : Actions.content(what);
         } catch (IOException e) {
-            throw new Failure("cannot read " + Text.name(what) + ": " + e.getMessage());
+            throw new Failure("cannot read standard input: " + e.getMessage());
         }
-    }
-
-    private static String text(InputStream stream) throws IOException {
-        byte[] bytes = stream.readNBytes(LARGEST + 1);
-        if (bytes.length > LARGEST) {
-            throw new Failure("this is too large to be a list of servers");
-        }
-        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private int addSubscription(Arguments arguments, Input.Subscription subscription, String name) {
-        Optional<Profile> known = store.read().profiles().stream()
-                .filter(p -> subscription.url().equals(p.url())).findFirst();
+        Optional<Profile> known = actions.known(subscription);
         if (known.isPresent()) {
             out.note("You already have this subscription as \"" + known.get().name() + "\". Updating it.");
             return update(List.of(known.get()), arguments.has(JSON));
         }
-        byte[] random = new byte[6];
-        new SecureRandom().nextBytes(random);
-        Updater updater = new Updater(new Fetcher(), importer());
-        Profile created = updater.create("p" + HexFormat.of().formatHex(random), subscription.url(), name,
-                arguments.value("--user-agent"), proxy());
-        Profile saved = unique(created);
-        store.update(s -> s.withProfile(saved));
-        report(arguments, saved, saved.visible().size(), saved.rejected());
+        report(arguments, actions.add(subscription, name, arguments.value("--user-agent")));
         return 0;
-    }
-
-    /** Commands find profiles by name, so two never share one. */
-    private Profile unique(Profile p) {
-        Set<String> taken = new HashSet<>(Set.of(LOCAL, LOCAL_NAME.toLowerCase(Locale.ROOT)));
-        store.read().profiles().forEach(o -> taken.addAll(List.of(o.id(), o.name().toLowerCase(Locale.ROOT))));
-        String name = p.name();
-        for (int i = 2; taken.contains(name.toLowerCase(Locale.ROOT)); i++) {
-            name = p.name() + " (" + i + ")";
-        }
-        return new Profile(p.id(), name, p.url(), p.userAgent(), p.intervalHours(), p.enabled(), p.servers(), p.rejected(),
-                p.usage(), p.supportUrl(), p.webPage(), p.updated(), p.checked(), p.problem());
     }
 
     private int addServers(Arguments arguments, Input.Entries entries, String name) {
-        ImportResult result = importer().read(entries, LOCAL, false);
-        List<Server> fresh = new ArrayList<>(result.servers());
-        if (name != null) {
-            if (result.usable() != 1) {
-                throw arguments.usage("--name needs exactly one server");
-            }
-            fresh.replaceAll(s -> s.helper() ? s
-                    : new Server(s.id(), name, s.endpoint(), s.outbound(), s.detour(), false, s.favourite()));
-        }
-        long[] added = {0};
-        State state = store.update(s -> {
-            Profile old = s.profiles().stream().filter(p -> p.id().equals(LOCAL)).findFirst().orElse(new Profile(LOCAL,
-                    LOCAL_NAME, null, null, 0, true, List.of(), List.of(), null, null, null, 0, 0, null));
-            List<Server> all = new ArrayList<>(old.servers());
-            Set<String> ids = all.stream().map(Server::id).collect(Collectors.toSet());
-            added[0] = 0;
-            for (Server server : fresh) {
-                if (ids.add(server.id())) {
-                    all.add(server);
-                    added[0] += server.helper() ? 0 : 1;
-                }
-            }
-            return fresh.isEmpty() ? s : s.withProfile(old.withServers(List.copyOf(all)));
-        });
-        if (result.usable() == 0) {
+        Actions.Added result = actions.add(entries, name);
+        if (result.added() + result.known() == 0) {
             rejected(result.rejected());
             throw new Failure("nothing was added");
         }
-        if (added[0] < result.usable()) {
-            out.note((result.usable() - added[0]) + " already there.");
+        if (result.known() > 0) {
+            out.note(result.known() + " already there.");
         }
-        report(arguments, state.profiles().stream().filter(p -> p.id().equals(LOCAL)).findFirst().orElseThrow(), added[0],
-                result.rejected());
+        report(arguments, result);
         return 0;
     }
 
-    private void report(Arguments arguments, Profile profile, long added, List<Rejected> rejected) {
+    private void report(Arguments arguments, Actions.Added result) {
         if (arguments.has(JSON)) {
-            out.json(Json.object("profile", profile.name(), "added", added, "rejected",
-                    rejected.stream().map(Rejected::toJson).toList()));
+            out.json(Json.object("profile", result.profile().name(), "added", result.added(), "rejected",
+                    result.rejected().stream().map(Rejected::toJson).toList()));
         } else {
-            out.line("Added " + count(added, "server") + " to \"" + profile.name() + "\".");
-            rejected(rejected);
+            out.line("Added " + count(result.added(), "server") + " to \"" + result.profile().name() + "\".");
+            rejected(result.rejected());
         }
-        if (added > 0) {
+        if (result.added() > 0) {
             waiting();
         }
     }
@@ -480,7 +341,7 @@ final class Commands {
     }
 
     private void waiting() {
-        if (running().isPresent()) {
+        if (actions.runningIfKnown().isPresent()) {
             out.note("The connection still uses the old list. To use the new one: chiddify restart");
         }
     }
@@ -491,19 +352,6 @@ final class Commands {
 
     private static String count(long n, String one, String many) {
         return n + " " + (n == 1 ? one : many);
-    }
-
-    /** Importing also works where there is no systemd session. */
-    private Optional<Running> running() {
-        try {
-            return service(false).running();
-        } catch (Failure e) {
-            return Optional.empty();
-        }
-    }
-
-    private InetSocketAddress proxy() {
-        return running().map(Running::proxy).orElse(null);
     }
 
     // Subscriptions
@@ -524,12 +372,9 @@ final class Commands {
             case "update" -> {
                 Arguments arguments = new Arguments(command, more, Set.of(JSON, "--due"), Set.of());
                 String name = arguments.one(null);
-                State state = store.read();
-                long now = Instant.now().getEpochSecond();
+                State state = actions.state();
                 List<Profile> chosen = name != null ? List.of(profile(state, name))
-                        : state.profiles().stream().filter(Profile::subscription).filter(Profile::enabled)
-                                .filter(p -> !arguments.has("--due") || (p.intervalHours() > 0
-                                        && now - p.checked() >= p.intervalHours() * 3600)).toList();
+                        : Actions.subscriptions(state, arguments.has("--due"));
                 if (name != null && !chosen.getFirst().subscription()) {
                     throw new Failure("\"" + chosen.getFirst().name() + "\" is not a subscription");
                 }
@@ -537,10 +382,12 @@ final class Commands {
             }
             case "remove", "enable", "disable" -> {
                 Arguments arguments = new Arguments(command, more, Set.of(), Set.of());
-                Profile profile = profile(store.read(), arguments.one("which one"));
-                store.update(s -> action.equals("remove") ? s.withoutProfile(profile.id())
-                        : s.profiles().stream().filter(p -> p.id().equals(profile.id())).findFirst()
-                                .map(p -> s.withProfile(p.withEnabled(action.equals("enable")))).orElse(s));
+                Profile profile = profile(actions.state(), arguments.one("which one"));
+                if (action.equals("remove")) {
+                    actions.remove(profile);
+                } else {
+                    actions.enable(profile, action.equals("enable"));
+                }
                 out.line((action.equals("remove") ? "Removed" : action.equals("enable") ? "Enabled" : "Disabled") + " \""
                         + profile.name() + "\".");
                 waiting();
@@ -568,29 +415,25 @@ final class Commands {
     }
 
     private int update(List<Profile> profiles, boolean json) {
-        Updater updater = profiles.isEmpty() ? null : new Updater(new Fetcher(), importer());
-        InetSocketAddress via = profiles.isEmpty() ? null : proxy();
+        InetSocketAddress via = profiles.isEmpty() ? null : actions.proxy();
         List<Object> results = new ArrayList<>();
         boolean failed = false;
         boolean changed = false;
         for (Profile old : profiles) {
-            Profile fresh = updater.update(old, via);
-            // It may have been removed while the download ran.
-            store.update(s -> s.profiles().stream().anyMatch(p -> p.id().equals(fresh.id())) ? Updater.merge(s, fresh) : s);
-            Set<String> before = old.visible().stream().map(Server::id).collect(Collectors.toSet());
-            Set<String> after = fresh.visible().stream().map(Server::id).collect(Collectors.toSet());
-            long added = after.stream().filter(id -> !before.contains(id)).count();
-            long removed = before.stream().filter(id -> !after.contains(id)).count();
+            Actions.Updated result = actions.update(old, via);
+            Profile fresh = result.fresh();
+            long added = result.added();
+            long removed = result.removed();
             failed |= fresh.problem() != null;
             changed |= added + removed > 0;
-            results.add(Json.object("profile", old.name(), "problem", fresh.problem(), "servers", (long) after.size(),
+            results.add(Json.object("profile", old.name(), "problem", fresh.problem(), "servers", (long) fresh.visible().size(),
                     "added", added, "removed", removed, "rejected", fresh.rejected().stream().map(Rejected::toJson).toList()));
             if (!json) {
                 if (fresh.problem() != null) {
                     out.note(out.paint(Out.ERROR, "\"" + old.name() + "\" was not updated: ") + fresh.problem()
                             + ". Its old servers stay.");
                 } else {
-                    out.line("\"" + old.name() + "\": " + count(after.size(), "server") + ", " + added + " new, " + removed
+                    out.line("\"" + old.name() + "\": " + count(fresh.visible().size(), "server") + ", " + added + " new, " + removed
                             + " gone.");
                     rejected(fresh.rejected());
                 }
@@ -608,7 +451,7 @@ final class Commands {
     }
 
     private int profiles(boolean json) {
-        List<Profile> all = store.read().profiles();
+        List<Profile> all = actions.state().profiles();
         if (json) {
             out.json(all.stream().map(p -> Json.object("id", p.id(), "name", p.name(), "subscription", p.subscription(),
                     "enabled", p.enabled(), "servers", (long) p.visible().size(), "rejected", (long) p.rejected().size(),
@@ -629,8 +472,8 @@ final class Commands {
         if (usage == null) {
             return "";
         }
-        String text = usage.total() > 0 ? Out.bytes(usage.used()) + " of " + Out.bytes(usage.total())
-                : Out.bytes(usage.used()) + " used";
+        String text = usage.total() > 0 ? Units.bytes(usage.used()) + " of " + Units.bytes(usage.total())
+                : Units.bytes(usage.used()) + " used";
         return usage.expire() > 0 ? text + ", until " + day(usage.expire()) : text;
     }
 
@@ -644,7 +487,7 @@ final class Commands {
     private int logs(Arguments arguments) {
         arguments.none();
         try {
-            Process journal = new ProcessBuilder(service(false).logCommand(arguments.has("-f"), 200))
+            Process journal = new ProcessBuilder(actions.service(false).logCommand(arguments.has("-f"), 200))
                     .redirectError(ProcessBuilder.Redirect.INHERIT).start();
             Runtime.getRuntime().addShutdownHook(new Thread(journal::destroy));
             // Servers can put any text into the core's messages.
@@ -680,13 +523,14 @@ final class Commands {
     private int doctor(Arguments arguments) {
         arguments.none();
         List<Check> checks = new ArrayList<>();
-        checks.add(check("Core", () -> coreVersion(binary())));
+        checks.add(check("Core", () -> coreVersion(actions.binary())));
         checks.add(check("Settings", () -> {
-            settings();
-            return Files.exists(paths.settingsFile()) ? paths.settingsFile().toString() : "defaults";
+            actions.settings();
+            Path file = actions.paths().settingsFile();
+            return Files.exists(file) ? file.toString() : "defaults";
         }));
-        checks.add(check("Servers", () -> count(store.read().active().stream().filter(s -> !s.helper()).count(), "server")));
-        checks.add(check("Systemd", () -> service(false).running().isPresent() ? "user session, connected"
+        checks.add(check("Servers", () -> count(actions.state().active().stream().filter(s -> !s.helper()).count(), "server")));
+        checks.add(check("Systemd", () -> actions.running().isPresent() ? "user session, connected"
                 : "user session, not connected"));
         checks.add(check("Logout", () -> Files.exists(Path.of("/var/lib/systemd/linger",
                 env.getOrDefault("USER", System.getProperty("user.name")))) ? "the connection stays after logout"

@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.function.Consumer;
 
 /** Talks to a running core. */
 public final class CoreApi implements AutoCloseable {
@@ -62,6 +63,24 @@ public final class CoreApi implements AutoCloseable {
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
                 Map<String, Object> sample = Json.parseObject(lines.readLine());
                 return new Speed(Json.number(sample, "up", 0), Json.number(sample, "down", 0));
+            }
+        } catch (IOException | JsonException e) {
+            throw lost();
+        } catch (InterruptedException e) {
+            throw interrupted();
+        }
+    }
+
+    /** Passes on a sample every second, until the core ends or this is closed. */
+    public void speeds(Consumer<Speed> sample) {
+        try {
+            HttpResponse<InputStream> response = client.send(request("/traffic", 5).GET().build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                for (String line; (line = lines.readLine()) != null;) {
+                    Map<String, Object> speed = Json.parseObject(line);
+                    sample.accept(new Speed(Json.number(speed, "up", 0), Json.number(speed, "down", 0)));
+                }
             }
         } catch (IOException | JsonException e) {
             throw lost();
