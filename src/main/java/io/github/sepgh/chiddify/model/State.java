@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /** Everything chiddify remembers. {@code selected} is a server's id or {@link #AUTO}. */
 public record State(List<Profile> profiles, String selected, String mode) {
@@ -41,6 +42,27 @@ public record State(List<Profile> profiles, String selected, String mode) {
 
     public State withoutProfile(String id) {
         return new State(profiles.stream().filter(p -> !p.id().equals(id)).toList(), selected, mode).repaired();
+    }
+
+    /** Moves a profile up (-1) or down (1) in the list, when there is room. */
+    public State withMoved(String id, int by) {
+        List<Profile> changed = new ArrayList<>(profiles);
+        int from = 0;
+        while (from < changed.size() && !changed.get(from).id().equals(id)) {
+            from++;
+        }
+        int to = from + by;
+        if (from == changed.size() || to < 0 || to >= changed.size()) {
+            return this;
+        }
+        changed.add(to, changed.remove(from));
+        return new State(List.copyOf(changed), selected, mode);
+    }
+
+    public State withServer(String id, UnaryOperator<Server> change) {
+        return new State(profiles.stream().map(p -> p.servers().stream().noneMatch(s -> s.id().equals(id)) ? p
+                : p.withServers(p.servers().stream().map(s -> s.id().equals(id) ? change.apply(s) : s).toList())).toList(),
+                selected, mode);
     }
 
     public State withSelected(String id) {

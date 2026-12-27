@@ -26,6 +26,11 @@ public record Profile(String id, String name, String url, String userAgent, long
         return servers.stream().filter(s -> !s.helper()).toList();
     }
 
+    public Profile withName(String value) {
+        return new Profile(id, value, url, userAgent, intervalHours, enabled, servers, rejected, usage, supportUrl,
+                webPage, updated, checked, problem);
+    }
+
     public Profile withServers(List<Server> value) {
         return new Profile(id, name, url, userAgent, intervalHours, enabled, value, rejected, usage, supportUrl,
                 webPage, updated, checked, problem);

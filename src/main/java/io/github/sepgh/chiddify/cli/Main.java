@@ -2,6 +2,7 @@ package io.github.sepgh.chiddify.cli;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.Version;
+import io.github.sepgh.chiddify.ui.Ui;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -13,6 +14,8 @@ import java.util.Map;
 public final class Main {
     private static final String HELP = """
             chiddify - Hiddify for CUI
+
+              chiddify               open the full-screen interface
 
             Connection
               up                     connect
@@ -61,6 +64,13 @@ public final class Main {
     static int run(List<String> args, Map<String, String> env, InputStream in, PrintStream out, PrintStream err,
             boolean terminal) {
         try {
+            if (args.isEmpty() && terminal) {
+                String last = Ui.run(env, (arguments, to, shown) -> run(arguments, env, in, to, to, shown));
+                if (!last.isEmpty()) {
+                    out.println(last);
+                }
+                return 0;
+            }
             if (args.isEmpty() || List.of("--help", "-h", "help").contains(args.getFirst())
                     || args.subList(1, args.size()).contains("--help")) {
                 out.print(HELP);

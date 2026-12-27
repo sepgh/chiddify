@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.sepgh.chiddify.RealCore;
 import io.github.sepgh.chiddify.Text;
+import io.github.sepgh.chiddify.Units;
 import io.github.sepgh.chiddify.json.Json;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -168,8 +169,8 @@ class CommandsTest {
                 assertEquals(w, Text.width(Text.fit(s, w)), s + " in " + w);
             }
         }
-        assertEquals("1.0 kB", Out.bytes(1000));
-        assertEquals("1.0 MB", Out.bytes(999_999));
+        assertEquals("1.0 kB", Units.bytes(1000));
+        assertEquals("1.0 MB", Units.bytes(999_999));
     }
 
     @Test

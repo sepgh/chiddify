@@ -1,6 +1,6 @@
 # Commands and settings
 
-`chiddify --help` lists everything.
+`chiddify` alone opens [the interface](interface.md). `chiddify --help` lists the commands.
 
 | Command | What it does |
 |---|---|
@@ -18,7 +18,7 @@
 | `update`, `--check`, `--rollback` | see [Updates](#updates) |
 
 **Modes.** `rule` sends traffic through the server, except for private network
-addresses. `global` sends everything through the server. `direct` sends everything
+addresses and what your [rules](interface.md#rules) say. `global` sends everything through the server. `direct` sends everything
 without it.
 
 ## Updates
@@ -56,13 +56,16 @@ not go to a terminal has no colours, and `NO_COLOR` turns them off everywhere.
 
 ## Settings
 
-Settings are lines in `~/.config/chiddify/settings.conf`. All of them are optional.
+Settings are lines in `~/.config/chiddify/settings.conf`. All of them are optional. The interface can
+change them too.
 Run `chiddify restart` after a change.
 
     # The local proxy
     port = 2080
     # Let other computers in your network use the proxy. There is no password on it.
     allow_lan = no
+    # Reach private networks, such as your router, without the server
+    bypass_lan = yes
     # Name server for traffic that goes through the server
     remote_dns = 1.1.1.1
     # Name server for everything else: an address, or "system"

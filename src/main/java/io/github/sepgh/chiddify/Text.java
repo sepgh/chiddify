@@ -15,6 +15,11 @@ public final class Text {
 
     /** One line without anything that could act on a terminal or reorder the text around it. */
     public static String clean(String s) {
+        return visible(s).strip().replaceAll(" {2,}", " ");
+    }
+
+    /** The same with every space kept, for text that is drawn at a place. */
+    public static String visible(String s) {
         StringBuilder out = new StringBuilder();
         s.codePoints().forEach(c -> {
             boolean direction = (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
@@ -25,7 +30,7 @@ public final class Text {
                 out.appendCodePoint(c);
             }
         });
-        return out.toString().strip().replaceAll(" {2,}", " ");
+        return out.toString();
     }
 
     /** A name for display and storage, never too long. */

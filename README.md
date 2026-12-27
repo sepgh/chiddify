@@ -12,8 +12,8 @@ part of the package: each version of chiddify comes with the core it was tested 
 chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
-**Status: early development.** The commands work in proxy mode. The full-screen
-interface and TUN mode are not there yet.
+**Status: early development.** The interface and the commands work in proxy mode.
+TUN mode is not there yet.
 
 ![chiddify connected, on the cui-linux home screen](docs/screenshots/home.png)
 
@@ -26,6 +26,10 @@ On Debian 13 (64-bit Intel or AMD), download the package from the
 
 If there is no release yet, [build it yourself](docs/building.md). Then:
 
+    chiddify
+
+Paste your subscription link, press Enter, then `Space` to connect. Everything also works as a command:
+
     chiddify add 'https://example.com/your-subscription'
     chiddify up
     chiddify status
@@ -35,16 +39,17 @@ you agree. `chiddify update --rollback` returns to the version before.
 
 ## Screenshots
 
-chiddify 0.1.0 in cui-linux, with demo servers.
+chiddify 0.2.0 in cui-linux, with demo servers. It uses the colours of your terminal.
 
 | | |
 |---|---|
-| ![Adding a subscription and connecting](docs/screenshots/connect.png) Add a subscription and connect | ![Testing and listing servers](docs/screenshots/servers.png) Test and list servers |
-| ![The self-check and an update check](docs/screenshots/update.png) Self-check and updates | |
+| ![The list of servers](docs/screenshots/servers.png) Find, test and choose servers | ![Your own rules](docs/screenshots/rules.png) Your own rules |
+| ![The commands](docs/screenshots/connect.png) The same with commands | ![The self-check and an update check](docs/screenshots/update.png) Self-check and updates |
 
 ## Documentation
 
 - [First connection](docs/first-connection.md)
+- [The interface](docs/interface.md), with your own rules
 - [Links and subscriptions](docs/links-and-subscriptions.md)
 - [Commands and settings](docs/commands.md)
 - [Building and testing](docs/building.md), [releasing](docs/releasing.md)

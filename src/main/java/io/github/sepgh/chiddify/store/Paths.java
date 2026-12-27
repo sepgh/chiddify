@@ -27,6 +27,10 @@ public record Paths(Path config, Path state, Path cache, Path runtime) {
         return config.resolve("settings.conf");
     }
 
+    public Path rulesFile() {
+        return config.resolve("rules.conf");
+    }
+
     public Path stateFile() {
         return state.resolve("state.json");
     }

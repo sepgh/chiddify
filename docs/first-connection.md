@@ -4,6 +4,9 @@ You need Debian 13 on a 64-bit Intel or AMD computer, a systemd user session (an
 normal login has one), and chiddify: see [Install](../README.md#install). After that, no
 root is needed.
 
+The quickest way is the interface: run `chiddify`, paste your link, press Enter, and press
+`Space` to connect. See [The interface](interface.md). The same with commands:
+
 **1. Add your servers.** Put the link in single quotes, because links contain
 characters that the shell would change:
 
