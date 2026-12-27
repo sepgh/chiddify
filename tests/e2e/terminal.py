@@ -91,6 +91,7 @@ def ending(name, end):
             end(session)
             session.read(seconds=1.5)
             code = session.process.wait(5)
+            assert b"WARNING" not in session.output, f"{name}: {session.output[:300]!r}"
             tail = session.output[session.output.rindex(ON):]
             missing = [code_ for code_ in UNDO if code_ not in tail]
             assert not missing, f"{name}: not undone: {missing}"
