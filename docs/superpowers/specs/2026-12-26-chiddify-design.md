@@ -443,8 +443,8 @@ same packages. It is not in v1 because it needs hosting and a second signing set
 - No `curl | sh`, snap or flatpak.
 - The README documents the optional shortcut `Super+w = run chiddify` for
   `~/.config/cui/keys.conf`, applied with `cui-keys apply`.
-- hiddify-core is GPL-3.0 and runs as a separate program. The licence of chiddify
-  itself is open; cui-linux uses MIT.
+- hiddify-core is GPL-3.0 and runs as a separate program. chiddify itself
+  is under MIT, like cui-linux. [owner]
 
 ## Budgets [proposed]
 

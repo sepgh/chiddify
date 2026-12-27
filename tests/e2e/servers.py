@@ -19,6 +19,7 @@ import json
 import pathlib
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -28,14 +29,15 @@ import uuid
 XRAY, CORE, DIRECTORY, HOST = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4]
 LISTEN = sys.argv[5] if len(sys.argv) > 5 else "127.0.0.1"
 SUBSCRIPTION = 19080
-SITE = "www.debian.org"
+# The site that REALITY servers imitate. It runs here, so that no test depends on a site elsewhere.
+SITE, SITE_PORT = "site.test", 19443
 
 DIRECTORY.mkdir(parents=True, exist_ok=True)
 user = str(uuid.uuid4())
 keys = [line.split(": ", 1)[1].strip()
         for line in subprocess.run([XRAY, "x25519"], check=True, capture_output=True, text=True).stdout.splitlines()]
 reality = {"security": "reality", "realitySettings": {
-    "dest": SITE + ":443", "serverNames": [SITE], "privateKey": keys[0], "shortIds": ["ab12"]}}
+    "dest": f"127.0.0.1:{SITE_PORT}", "serverNames": [SITE], "privateKey": keys[0], "shortIds": ["ab12"]}}
 
 
 def inbound(port, network, **stream):
@@ -68,13 +70,41 @@ def server(name, port, page):
                   f"{start}:{port + 3}?security=none&type=kcp&headerType=none#{name}-kcp"]
 
 
+def make_certificate(host):
+    certificate, key = DIRECTORY / f"{host}.pem", DIRECTORY / f"{host}.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                    "-days", "30", "-subj", f"/CN={host}", "-addext", f"subjectAltName=DNS:{host}",
+                    "-keyout", str(key), "-out", str(certificate)], check=True, capture_output=True)
+    return certificate, key
+
+
+def site():
+    """A TLS 1.3 site with HTTP/2 in its handshake, which is all that REALITY looks at."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.load_cert_chain(*make_certificate(SITE))
+    context.set_alpn_protocols(["h2", "http/1.1"])
+
+    def serve(plain):
+        try:
+            plain.settimeout(10)
+            with context.wrap_socket(plain, server_side=True) as secure:
+                while secure.recv(4096):
+                    pass
+        except OSError:
+            pass
+
+    def run():
+        while True:
+            threading.Thread(target=serve, args=(listener.accept()[0],), daemon=True).start()
+
+    listener = socket.create_server(("127.0.0.1", SITE_PORT))
+    threading.Thread(target=run, daemon=True).start()
+
+
 def other_protocols(name, port, page):
     """hiddify-core as a server."""
-    certificate, key = DIRECTORY / "certificate.pem", DIRECTORY / "key.pem"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-                    "-days", "30", "-subj", "/CN=tls.test", "-addext", "subjectAltName=DNS:tls.test",
-                    "-keyout", str(key), "-out", str(certificate)], check=True, capture_output=True)
-
+    certificate, key = make_certificate("tls.test")
     def tls(*alpn):
         return {"tls": {"enabled": True, "server_name": "tls.test", "certificate_path": str(certificate),
                         "key_path": str(key), **({"alpn": list(alpn)} if alpn else {})}}
@@ -175,12 +205,14 @@ def subscription(path):
 
 
 pages(SUBSCRIPTION, subscription)
+site()
 running = [subprocess.Popen(command, cwd=DIRECTORY, stdout=subprocess.DEVNULL) for command in programs]
 
 
 def answers(port):
     """REALITY servers pass a stranger on to the real site, which they can only do once they reached it."""
-    command = ["openssl", "s_client", "-connect", f"{LISTEN}:{port}", "-servername", SITE, "-verify_return_error"]
+    command = ["openssl", "s_client", "-connect", f"{LISTEN}:{port}", "-servername", SITE, "-verify_return_error",
+               "-CAfile", str(DIRECTORY / f"{SITE}.pem")]
     try:
         return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode == 0
     except subprocess.TimeoutExpired:
