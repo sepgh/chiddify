@@ -3,6 +3,7 @@ package io.github.sepgh.chiddify.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -324,6 +325,24 @@ class CoreTest {
         config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), false, new Lists(Path.of("/l")));
         assertEquals(1, Json.maps(config, "inbounds").size());
         assertEquals("Direct", Json.maps(Json.asMap(config.get("dns")), "rules").getFirst().get("clash_mode"));
+    }
+
+    @Test
+    void listsAndFragments() {
+        Settings own = settings.withRules(List.of(Rule.parse("block ads"), Rule.parse("direct country br")));
+        Map<String, Object> config = CoreConfig.build(state, own, Endpoint.create(), Path.of("/x"), false, new Lists(Path.of("/l")));
+        Map<String, Object> route = Json.asMap(config.get("route"));
+        assertEquals(List.of("/l/geosite-category-ads-all.srs", "/l/geosite-br.srs", "/l/geoip-br.srs"),
+                Json.maps(route, "rule_set").stream().map(r -> r.get("path")).toList());
+        String text = Json.write(route);
+        assertTrue(text.contains("{\"rule_set\":[\"geosite-category-ads-all\"],\"action\":\"reject\"}"), text);
+        assertTrue(text.contains("{\"domain_suffix\":[\".br\"],\"rule_set\":[\"geosite-br\"],\"outbound\":\"direct\"}"), text);
+        assertTrue(text.contains("{\"rule_set\":[\"geoip-br\"],\"outbound\":\"direct\"}"), text);
+        String dns = Json.write(config.get("dns"));
+        assertFalse(dns.contains("geoip"), dns);
+        assertTrue(dns.contains("geosite-br"), dns);
+        // A core that only tests starts without any list.
+        assertNull(Json.asMap(CoreConfig.build(state, own, Endpoint.create(), null, false, null).get("route")).get("rule_set"));
     }
 
     @Test

@@ -2,10 +2,12 @@ package io.github.sepgh.chiddify.ui;
 
 import dev.tamboui.layout.Rect;
 import dev.tamboui.style.Style;
+import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.app.Actions;
 import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.share.Qr;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -134,6 +136,19 @@ final class ServersScreen implements Screen {
                         return null;
                     })));
             all.add(new Action("i", "info", "Details of this server", () -> app.open(new Reader(app, "Server", details(row)))));
+            all.add(new Action("y", "copy", "Copy the link of this server, for other apps", () -> app.work(App.PROFILES,
+                    "Making the link", () -> {
+                        String link = link(server);
+                        app.jobs().post(() -> app.copy(link, "the link. It works like a password"));
+                        return null;
+                    })));
+            all.add(new Action("Q", "", "Show this server as a QR code", () -> app.work(App.PROFILES, "Making the code", () -> {
+                List<String> code = Qr.lines(link(server)).orElseThrow(() -> new Failure("The link is too long for a QR code"));
+                app.jobs().post(() -> app.open(new QrCode(app, server.name(), code)));
+                return null;
+            })));
+            all.add(new Action("e", "", "Change this server in your editor",
+                    () -> app.aside(new App.Aside.Command(List.of("edit", server.id())))));
             if (row.profile().id().equals(Actions.LOCAL)) {
                 all.add(new Action("d", "", "Delete this server", () -> app.open(new Confirm(app, "Delete",
                         "Delete \"" + server.name() + "\"?", () -> app.work(App.PROFILES, "Deleting", () -> {
@@ -145,6 +160,11 @@ final class ServersScreen implements Screen {
         all.add(new Action("p", "profile", "Show the servers of one profile", this::nextProfile));
         all.add(new Action("Esc", "", "End the test, or clear the search", this::back));
         return all;
+    }
+
+    private String link(Server server) {
+        return app.actions().link(server).orElseThrow(() -> new Failure(
+                "No link can describe this server completely. This can: chiddify share --json"));
     }
 
     private List<Server> listed() {

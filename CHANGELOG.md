@@ -1,5 +1,17 @@
 # Changes
 
+## 0.4.0
+
+- **Ready-made rule lists**: `block ads`, and `malware`, `phishing` and `miners`; `direct country de` for the
+  sites and addresses of a country. chiddify downloads them through the connection and keeps them up to date.
+- **Share a server**: `y` copies its link and `Q` shows a QR code for a phone; `chiddify share NAME` with commands.
+  chiddify reads the link back before it gives it to you, so a link never quietly leaves something out.
+- **Edit a server** in your editor: `e`, or `chiddify edit NAME`.
+- **Split the start of TLS connections**, for networks that cut them: the setting `fragment`.
+- **Plain icons** for fonts and terminals that lack some signs: the setting `plain_icons`.
+- Before `chiddify update --rollback` to an older version, remove rules with `list` or `country`, and the lines
+  `fragment` and `plain_icons` in the settings file.
+
 ## 0.3.0
 
 TUN mode: the traffic of every program goes through chiddify.

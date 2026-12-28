@@ -80,7 +80,7 @@ final class App {
     private static final int CONNECTIONS = 4;
 
     private final Actions actions;
-    private final Look look;
+    private Look look;
     private final Jobs jobs;
     private final Runnable lookForConnection;
     private final List<Screen> screens;
@@ -274,6 +274,7 @@ final class App {
         }
         try {
             settings = actions.settings();
+            look = look.withPlainIcons(settings.plainIcons());
             rules = actions.rules();
         } catch (Failure e) {
             // The last good ones stay on the screen.
@@ -374,6 +375,10 @@ final class App {
             Runnable result;
             try {
                 String done = work.get();
+                if (kind.equals(CONNECTION) && actions.listsMissing() && actions.running().isPresent()) {
+                    // The core reads them at once, so nobody has to wait for them.
+                    jobs.post(() -> work("lists", "Loading rule lists", () -> "Rule lists loaded: " + actions.loadLists(false)));
+                }
                 result = () -> {
                     if (done != null) {
                         notice(done);

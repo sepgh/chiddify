@@ -36,13 +36,13 @@ It changes the system, so run it in a VM such as the
 [cui-linux test VM](https://github.com/sepgh/cui-linux/blob/main/docs/testing.md). There, the
 servers can stay on the first computer, started with `10.0.2.2` and without a last argument:
 
-    ./package.sh chiddify_0.3.0_amd64.deb - 10.0.2.2
+    ./package.sh chiddify_0.4.0_amd64.deb - 10.0.2.2
 
 `tests/e2e/update.sh` installs a copy of the package that trusts a key made for the test, updates it
 from a releases page on the same computer, offers it changed files, and returns to the first
 version. It changes the system too, and needs only the package:
 
-    tests/e2e/update.sh build/chiddify_0.3.0_amd64.deb
+    tests/e2e/update.sh build/chiddify_0.4.0_amd64.deb
 
 `tests/e2e/terminal.py build/chiddify` runs the interface in a pseudo-terminal. It checks the start time,
 memory and idle CPU, and that the terminal is as before after every way to end. It changes nothing.
@@ -50,12 +50,12 @@ memory and idle CPU, and that the terminal is as before after every way to end. 
 `tests/e2e/service.sh` tests the system service and TUN. It changes the network of the computer it runs on, and the
 servers must be on another one:
 
-    tests/e2e/service.sh build/chiddify_0.3.0_amd64.deb 10.0.2.2
+    tests/e2e/service.sh build/chiddify_0.4.0_amd64.deb 10.0.2.2
 
 `tests/e2e/container.sh` runs these four tests in a Debian or Fedora container with systemd. Your own system
 stays as it is:
 
-    tests/e2e/container.sh fedora 45 build/chiddify-0.3.0-1.x86_64.rpm /tmp/xray/xray
-    tests/e2e/container.sh debian 13 build/chiddify_0.3.0_amd64.deb /tmp/xray/xray service
+    tests/e2e/container.sh fedora 45 build/chiddify-0.4.0-1.x86_64.rpm /tmp/xray/xray
+    tests/e2e/container.sh debian 13 build/chiddify_0.4.0_amd64.deb /tmp/xray/xray service
 
 GitHub runs all of this for every pull request, except for the VM.

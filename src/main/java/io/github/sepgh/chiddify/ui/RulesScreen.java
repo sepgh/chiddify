@@ -28,9 +28,13 @@ final class RulesScreen implements Screen {
             #proxy port 6881-6889
             # A program:
             #direct process firefox
+            # A ready-made list: ads, malware, phishing or miners. chiddify downloads it.
+            #block list ads
+            # The sites and addresses of a country, by its two letters:
+            #direct country de
 
             """;
-    private static final String HELP = "Such as: direct example.com, block keyword ads, direct process ssh";
+    private static final String HELP = "Such as: direct example.com, block ads, direct country de, direct process ssh";
 
     private final App app;
     private final Rows rows = new Rows();
@@ -152,7 +156,9 @@ final class RulesScreen implements Screen {
         if (direct) {
             rows.select(all().size());
         }
-        app.notice(where + (direct ? ": private network, direct" : ": no rule fits, so proxy") + mode);
+        boolean lists = all().stream().anyMatch(r -> r.on() && r.listed());
+        app.notice(where + (direct ? ": private network, direct" : ": no rule fits, so proxy") + mode
+                + (lists ? ". The ready-made lists were not looked at" : ""));
     }
 
     @Override

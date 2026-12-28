@@ -306,11 +306,12 @@ public class Actions {
         Lists lists = new Lists(paths.lists());
         List<String> due = lists.due(rules, old);
         InetSocketAddress via = due.isEmpty() ? null : proxy();
+        Failure problem = null;
         for (String name : due) {
             try {
                 lists.download(name, address -> new Fetcher().file(address, via));
             } catch (IOException e) {
-                throw new Failure("the rule list " + name + " could not be loaded (" + e.getMessage().replace("the provider",
+                problem = new Failure("the rule list " + name + " could not be loaded (" + e.getMessage().replace("the provider",
                         "the site") + "). Its rule does nothing until that works; chiddify tries again every hour");
             }
         }
@@ -319,12 +320,20 @@ public class Actions {
         } catch (IOException e) {
             // The files that are left over do no harm.
         }
+        if (problem != null) {
+            throw problem;
+        }
         return due.size();
     }
 
     /** Whether a rule waits for its list. */
     public boolean listsMissing() {
-        return !new Lists(paths.lists()).due(settings().rules(), false).isEmpty();
+        try {
+            return !new Lists(paths.lists()).due(settings().rules(), false).isEmpty();
+        } catch (Failure e) {
+            // Whoever starts a connection hears about a mistake in the settings.
+            return false;
+        }
     }
 
     // News

@@ -30,6 +30,8 @@ public final class Main {
             Servers
               add LINK|FILE|-        import a link, a subscription or a file; - reads standard input
                   [--name NAME] [--user-agent TEXT] [--json]
+              share NAME [--qr|--json]   print a link for other apps; it works like a password
+              edit NAME              change a server in your editor
               list [--profile NAME] [--json]
               test [NAME|--all] [--json]
 

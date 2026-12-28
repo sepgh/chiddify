@@ -20,6 +20,7 @@ of its name. The mouse works too. The terminal must have at least 60 columns and
    `Space` connects and disconnects, `m` changes the [mode](commands.md), `t` tests the server.
 2. **Servers**: Enter uses a server, and connects when there is no connection. `t` tests one, `T` all in
    the list. `/` searches, `s` sorts, `f` puts a star on a server to keep it on top, `p` shows one profile.
+   `y` copies the link of a server, `Q` shows it as a QR code, `e` changes it in your editor.
 3. **Profiles**: `u` updates a subscription, `U` all of them. Enter shows details, such as the
    entries that were left out and why. `Space` disables, `r` renames, `d` deletes, `K` and `J` move.
 4. **Rules**: see below.
@@ -51,11 +52,19 @@ The rules are lines in `~/.config/chiddify/rules.conf`, which `e` opens in your 
 | `direct ip 192.0.2.0/24` | addresses |
 | `proxy port 6881-6889` | ports |
 | `direct process ssh` | a program, by its name or its full path |
+| `block list ads` | a ready-made list: `ads`, `malware`, `phishing` or `miners` |
+| `direct country de` | the sites and addresses of a country, by its two letters |
 | `off direct suffix example.org` | a rule that is switched off |
 
 `direct example.com` is enough for a site, an address or a port. A line that starts with `#` is a comment;
 a comment cannot follow a rule on the same line.
 
+- Ready-made lists come from [hiddify-geo](https://github.com/hiddify/hiddify-geo) and
+  [sing-geoip](https://github.com/SagerNet/sing-geoip) on GitHub. chiddify downloads one when a rule needs it, through
+  your server, and again every week. Until the first download has worked, the rule does nothing.
+- `country` is for sites that end in the country's letters, and for addresses in that country. For
+  some countries there is also a list of sites. A program that uses the proxy gives chiddify only a name, so the
+  addresses mostly count in [TUN mode](tun.md).
 - Names of sites that are `direct` are also looked up directly, not through the server.
 - `ip` rules are for programs that connect to an address. When a program asks for a name, the name counts.
 - `process` rules work for your own programs, not for those of other users.
