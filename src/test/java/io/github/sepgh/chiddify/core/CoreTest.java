@@ -19,6 +19,7 @@ import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Lists;
 import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.Settings;
 import java.net.InetAddress;
@@ -244,7 +245,7 @@ class CoreTest {
                     "http://" + host + ":" + web.getAddress().getPort() + "/", "debug");
             Path config = home.resolve("loud.json");
             Path log = home.resolve("loud.log");
-            Files.writeString(config, Json.write(CoreConfig.build(state, loud, Endpoint.create(), null, false)));
+            Files.writeString(config, Json.write(CoreConfig.build(state, loud, Endpoint.create(), null, false, null)));
             Process core = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
                     .redirectErrorStream(true).redirectOutput(log.toFile()).start();
             try {
@@ -303,7 +304,7 @@ class CoreTest {
                 {"type":"socks","tag":"b","server":"192.0.2.2","server_port":1080}]}""");
         List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(input, "p", false).servers();
         State chained = State.empty().withProfile(state.profiles().getFirst().withServers(servers));
-        Map<String, Object> config = CoreConfig.build(chained, settings, Endpoint.create(), null, false);
+        Map<String, Object> config = CoreConfig.build(chained, settings, Endpoint.create(), null, false, null);
         Map<String, Object> a = Json.maps(config, "outbounds").get(3);
         assertEquals(servers.get(1).id(), a.get("detour"));
         assertNotEquals(a.get("tag"), a.get("detour"));
@@ -313,21 +314,21 @@ class CoreTest {
     /** What the core really does with TUN is tested on a whole system, by tests/e2e/service.sh. */
     @Test
     void tunTakesDnsAndHidesIpv6() {
-        Map<String, Object> config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), true);
+        Map<String, Object> config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), true, new Lists(Path.of("/l")));
         Map<String, Object> tun = Json.maps(config, "inbounds").get(1);
         assertEquals("tun", tun.get("type"));
         assertEquals(true, tun.get("auto_route"));
         Map<String, Object> first = Json.maps(Json.asMap(config.get("dns")), "rules").getFirst();
         assertEquals(List.of("AAAA"), first.get("query_type"));
         assertEquals("predefined", first.get("action"));
-        config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), false);
+        config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), false, new Lists(Path.of("/l")));
         assertEquals(1, Json.maps(config, "inbounds").size());
         assertEquals("Direct", Json.maps(Json.asMap(config.get("dns")), "rules").getFirst().get("clash_mode"));
     }
 
     @Test
     void noServers() {
-        assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null, false));
+        assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null, false, null));
     }
 
     @Test

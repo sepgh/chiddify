@@ -55,8 +55,12 @@ public final class SafeFiles {
     }
 
     public static void write(Path file, String text) throws IOException {
+        write(file, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static void write(Path file, byte[] content) throws IOException {
         directory(file.getParent());
-        Path temporary = temporary(file.getParent(), text);
+        Path temporary = temporary(file.getParent(), content);
         try {
             Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
@@ -85,11 +89,15 @@ public final class SafeFiles {
 
     /** A new private file in a directory, which the caller deletes with {@link #delete}. */
     public static Path temporary(Path directory, String text) throws IOException {
+        return temporary(directory, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Path temporary(Path directory, byte[] content) throws IOException {
         directory(directory);
         Path file = Files.createTempFile(directory, PREFIX, null, PosixFilePermissions.asFileAttribute(FILE));
         LIVE.add(file);
         try (FileChannel channel = FileChannel.open(file, EnumSet.of(StandardOpenOption.WRITE))) {
-            ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+            ByteBuffer bytes = ByteBuffer.wrap(content);
             while (bytes.hasRemaining()) {
                 channel.write(bytes);
             }

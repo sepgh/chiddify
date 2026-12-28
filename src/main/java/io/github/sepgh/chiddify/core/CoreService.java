@@ -5,6 +5,7 @@ import io.github.sepgh.chiddify.Text;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.json.JsonException;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Lists;
 import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.SafeFiles;
 import io.github.sepgh.chiddify.store.Settings;
@@ -150,7 +151,13 @@ public final class CoreService {
     /** @param tun take the traffic of every program, which only the system service can */
     public Running start(State state, Settings settings, boolean tun) {
         Endpoint endpoint = Endpoint.create();
-        String config = Json.write(CoreConfig.build(state, settings, endpoint, paths.core().resolve("cache.db"), tun));
+        Lists lists = new Lists(paths.lists());
+        try {
+            lists.prepare(settings.rules());
+        } catch (IOException e) {
+            throw new Failure("cannot write to " + paths.lists() + ": " + e.getMessage());
+        }
+        String config = Json.write(CoreConfig.build(state, settings, endpoint, paths.core().resolve("cache.db"), tun, lists));
         requireFree(settings);
         Map<String, Object> names = Json.object();
         state.active().forEach(s -> names.put(s.id(), s.name()));

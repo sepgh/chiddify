@@ -5,13 +5,17 @@ import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Lists;
 import io.github.sepgh.chiddify.store.Settings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /** Writes the core's configuration. */
 public final class CoreConfig {
@@ -25,8 +29,9 @@ public final class CoreConfig {
     /**
      * @param cache where the core remembers its choices, or null for a core that only tests
      * @param tun whether the core takes the traffic of every program
+     * @param lists where the ready-made lists are, or null when no rule counts, as in a test
      */
-    public static Map<String, Object> build(State state, Settings settings, Endpoint api, Path cache, boolean tun) {
+    public static Map<String, Object> build(State state, Settings settings, Endpoint api, Path cache, boolean tun, Lists lists) {
         List<Server> servers = state.active();
         List<String> choices = servers.stream().filter(s -> !s.helper()).map(Server::id).toList();
         if (choices.isEmpty()) {
@@ -46,7 +51,7 @@ public final class CoreConfig {
         List<Object> endpoints = new ArrayList<>();
         for (Server server : servers) {
             Map<String, Object> outbound = Json.object("tag", server.id());
-            outbound.putAll(server.outbound());
+            outbound.putAll(split(server.outbound(), settings.fragment()));
             if (server.detour() != null) {
                 outbound.put("detour", server.detour());
             }
@@ -72,7 +77,7 @@ public final class CoreConfig {
         Map<String, Object> dns = Json.object("servers", List.of(direct,
                 Json.object("type", "tcp", "tag", "remote-dns", "server", settings.remoteDns(), "detour", SELECT),
                 Json.object("type", "hosts", "tag", "no-names", "path", List.of("/dev/null"))),
-                "rules", dnsRules(settings, tun), "final", "remote-dns");
+                "rules", dnsRules(settings, lists == null ? List.of() : settings.rules(), tun), "final", "remote-dns");
 
         List<Object> rules = new ArrayList<>(List.of(
                 Json.object("action", "sniff"),
@@ -80,7 +85,8 @@ public final class CoreConfig {
                 Json.object("clash_mode", "Direct", "action", "resolve", "server", "direct-dns"),
                 Json.object("clash_mode", "Direct", "outbound", "direct"),
                 Json.object("clash_mode", "Global", "outbound", SELECT)));
-        settings.rules().stream().filter(Rule::on).forEach(rule -> rules.addAll(route(rule)));
+        List<Rule> own = lists == null ? List.of() : settings.rules().stream().filter(Rule::on).toList();
+        own.forEach(rule -> rules.addAll(route(rule)));
         if (settings.bypassLan()) {
             rules.add(Json.object("ip_is_private", true, "outbound", "direct"));
         }
@@ -98,14 +104,20 @@ public final class CoreConfig {
             config.put("endpoints", endpoints);
         }
         config.put("outbounds", outbounds);
-        config.put("route", Json.object("rules", rules, "final", SELECT, "auto_detect_interface", true,
-                "default_domain_resolver", "direct-dns"));
+        Map<String, Object> route = Json.object("rules", rules, "final", SELECT, "auto_detect_interface", true,
+                "default_domain_resolver", "direct-dns");
+        Set<String> needed = Lists.needed(own);
+        if (!needed.isEmpty()) {
+            route.put("rule_set", needed.stream().map(name -> Json.object("type", "local", "tag", name, "format", "binary",
+                    "path", lists.file(name).toString())).toList());
+        }
+        config.put("route", route);
         config.put("experimental", experimental);
         return config;
     }
 
     /** The names of sites that are reached directly are looked up directly too. */
-    private static List<Object> dnsRules(Settings settings, boolean tun) {
+    private static List<Object> dnsRules(Settings settings, List<Rule> own, boolean tun) {
         List<Object> result = new ArrayList<>();
         if (tun && !settings.ipv6()) {
             // Programs prefer IPv6, and wait a long time when the server has none. So they never hear of it.
@@ -113,8 +125,12 @@ public final class CoreConfig {
         }
         result.addAll(List.of(Json.object("clash_mode", "Direct", "server", "direct-dns"),
                 Json.object("clash_mode", "Global", "server", "remote-dns")));
-        settings.rules().stream().filter(Rule::on).filter(r -> List.of("domain", "suffix", "keyword").contains(r.kind())).forEach(r -> {
-            Map<String, Object> rule = match(r);
+        own.stream().filter(Rule::on).forEach(r -> {
+            // A list of addresses says nothing about a name.
+            Map<String, Object> rule = r.listed() ? names(r) : match(r);
+            if (!r.listed() && !List.of("domain", "suffix", "keyword").contains(r.kind())) {
+                return;
+            }
             rule.put("server", r.action().equals("direct") ? "direct-dns" : "remote-dns");
             result.add(rule);
         });
@@ -130,14 +146,56 @@ public final class CoreConfig {
         }
     }
 
+    /** Splits the start of a TLS connection, where a network looks for the site's name. */
+    private static Map<String, Object> split(Map<String, Object> outbound, String fragment) {
+        Map<String, Object> tls = Json.asMap(outbound.get("tls"));
+        // The others run over UDP, or have no TLS of their own.
+        if (fragment.equals("off") || tls == null || !Json.bool(tls, "enabled", false)
+                || !List.of("vless", "vmess", "trojan", "anytls", "http").contains(Json.string(outbound, "type", ""))
+                || List.of("fragment", "record_fragment", "tls_fragment").stream().anyMatch(tls::containsKey)) {
+            return outbound;
+        }
+        Map<String, Object> changed = new LinkedHashMap<>(tls);
+        changed.put(fragment.equals("records") ? "record_fragment" : "fragment", true);
+        Map<String, Object> result = new LinkedHashMap<>(outbound);
+        result.put("tls", changed);
+        return result;
+    }
+
     private static List<Object> route(Rule rule) {
-        Map<String, Object> last = match(rule);
+        List<Object> result = new ArrayList<>();
+        if (rule.listed()) {
+            result.addAll(route(rule, () -> names(rule)));
+            List<String> addresses = Lists.addresses(rule);
+            if (!addresses.isEmpty()) {
+                result.addAll(route(rule, () -> Json.object("rule_set", addresses)));
+            }
+        } else {
+            result.addAll(route(rule, () -> match(rule)));
+        }
+        return result;
+    }
+
+    /** What a ready-made list knows by name. */
+    private static Map<String, Object> names(Rule rule) {
+        Map<String, Object> match = Json.object();
+        if (rule.kind().equals("country")) {
+            match.put("domain_suffix", List.of("." + rule.value()));
+        }
+        if (!Lists.sites(rule).isEmpty()) {
+            match.put("rule_set", Lists.sites(rule));
+        }
+        return match;
+    }
+
+    private static List<Object> route(Rule rule, Supplier<Map<String, Object>> match) {
+        Map<String, Object> last = match.get();
         switch (rule.action()) {
             case "proxy" -> last.put("outbound", SELECT);
             case "block" -> last.put("action", "reject");
             default -> {
                 last.put("outbound", "direct");
-                Map<String, Object> resolve = match(rule);
+                Map<String, Object> resolve = match.get();
                 resolve.put("action", "resolve");
                 resolve.put("server", "direct-dns");
                 return List.of(resolve, last);
