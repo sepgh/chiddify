@@ -58,6 +58,10 @@ public record Server(String id, String name, boolean endpoint, Map<String, Objec
         return new Server(id, value, endpoint, outbound, detour, helper, favourite);
     }
 
+    public Server withDetour(String value) {
+        return new Server(id, name, endpoint, outbound, value, helper, favourite);
+    }
+
     public Server withFavourite(boolean value) {
         return new Server(id, name, endpoint, outbound, detour, helper, value);
     }

@@ -49,6 +49,11 @@ public record Paths(Path config, Path state, Path cache, Path runtime) {
         return state.resolve("lock");
     }
 
+    /** The ready-made lists that rules use. */
+    public Path lists() {
+        return state.resolve("lists");
+    }
+
     /** The running core's own directory: its config, cache and API address. */
     public Path core() {
         return state.resolve("core");

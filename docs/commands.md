@@ -10,6 +10,8 @@
 | `mode rule`, `global`, `direct` | see below |
 | `add LINK`, `add FILE`, `add -` | import; see [Links and subscriptions](links-and-subscriptions.md) |
 | `list`, `list --profile NAME` | your servers; `*` marks the chosen one |
+| `share NAME`, `--qr`, `--json` | a server as a link, a QR code or JSON; see below |
+| `edit NAME` | change a server in your editor |
 | `test`, `test NAME`, `test --all` | measure servers, fastest first |
 | `sub list`, `update`, `remove`, `enable`, `disable` | manage profiles |
 | `tun on`, `tun off` | send the traffic of every program through chiddify; see [TUN](tun.md) |
@@ -57,6 +59,20 @@ not go to a terminal has no colours, and `NO_COLOR` turns them off everywhere.
 | 3 | not connected |
 | 4 | `sudo` did not allow the installation |
 
+## Share or change a server
+
+    chiddify share Oslo           a link for other apps, such as Hiddify on a phone
+    chiddify share Oslo --qr      the same as a QR code
+    chiddify share Oslo --json    everything about it; "chiddify add" reads this too
+
+**A link works like a password.** Whoever has it can use your server.
+
+Links cannot describe everything. chiddify reads each link back and compares; when something would be lost, it says
+so and gives you nothing, and `--json` still works.
+
+`chiddify edit Oslo` opens the server in your editor. A server of a subscription stays as it is, because the next update
+would undo your change: the edited one is a new server in "My servers".
+
 ## Settings
 
 Settings are lines in `~/.config/chiddify/settings.conf`. All of them are optional. The interface can
@@ -77,6 +93,11 @@ Run `chiddify restart` after a change.
     auto_update = yes
     # Look for new versions of chiddify once a day
     check_updates = yes
+    # Split the start of TLS connections to servers, for networks that look for names there and cut
+    # the connection: off, records (several TLS records), or packets (also several packets, a bit slower)
+    fragment = off
+    # Only use signs that every font has, in the interface
+    plain_icons = no
     # Name server for traffic that goes through the server
     remote_dns = 1.1.1.1
     # Name server for everything else: an address, or "system"

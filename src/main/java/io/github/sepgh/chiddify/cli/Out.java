@@ -96,6 +96,11 @@ final class Out {
         return "\u001b[" + (number < 8 ? 30 + number : 82 + number) + "m" + text + "\u001b[0m";
     }
 
+    /** A line of a QR code, black on white whatever the theme is. */
+    void dots(String line) {
+        out.println(terminal ? "\u001b[38;2;255;255;255;48;2;0;0;0m" + line + "\u001b[0m" : line);
+    }
+
     /** Columns as wide as their content; names longer than 40 columns are cut in a terminal. */
     void table(List<List<String>> rows) {
         if (rows.isEmpty()) {

@@ -22,6 +22,8 @@ final class SettingsScreen implements Screen {
             new Entry("at_boot", "Connect at boot", "Needs the system service: chiddify service install"),
             new Entry("auto_update", "Update subscriptions", "In the background, as often as the provider says, or every 12 hours"),
             new Entry("check_updates", "Look for new versions", "Once a day. chiddify only tells you; it never installs by itself"),
+            new Entry("fragment", "Split TLS starts", "For networks that cut connections: records, or packets when that is not enough"),
+            new Entry("plain_icons", "Plain icons", "Only letters and signs that every font has"),
             new Entry("remote_dns", "DNS through the server", "The address of a DNS server for sites that go through the server"),
             new Entry("direct_dns", "DNS for direct traffic", "An address, or system for the one of this computer"),
             new Entry("test_url", "Test address", "Delay tests open this page through each server. It must be https"),
@@ -65,6 +67,8 @@ final class SettingsScreen implements Screen {
             set(entry, value.equals("yes") ? "no" : "yes");
         } else if (entry.name().equals("log_level")) {
             set(entry, Settings.LEVELS.get((Settings.LEVELS.indexOf(value) + 1) % Settings.LEVELS.size()));
+        } else if (entry.name().equals("fragment")) {
+            set(entry, Settings.FRAGMENTS.get((Settings.FRAGMENTS.indexOf(value) + 1) % Settings.FRAGMENTS.size()));
         } else {
             app.open(new Prompt(app, entry.title(), entry.help(), value, text -> set(entry, text.strip())));
         }

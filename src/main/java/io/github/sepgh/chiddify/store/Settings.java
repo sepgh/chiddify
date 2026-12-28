@@ -19,10 +19,14 @@ import java.util.Map;
  * @param atBoot whether the system service connects when the computer starts
  * @param autoUpdate whether subscriptions are updated in the background
  * @param checkUpdates whether chiddify looks for its own new versions in the background
+ * @param fragment how the start of a TLS connection to a server is split, one of {@link #FRAGMENTS}
+ * @param plainIcons whether the interface only uses ASCII
  * @param rules from the rules file, which {@link Rules} reads
  */
 public record Settings(int port, boolean allowLan, String remoteDns, String directDns, String testUrl, String logLevel,
-        boolean bypassLan, boolean ipv6, boolean atBoot, boolean autoUpdate, boolean checkUpdates, List<Rule> rules) {
+        boolean bypassLan, boolean ipv6, boolean atBoot, boolean autoUpdate, boolean checkUpdates, String fragment,
+        boolean plainIcons, List<Rule> rules) {
+    public static final List<String> FRAGMENTS = List.of("off", "records", "packets");
     public static final List<String> LEVELS = List.of("debug", "info", "warn", "error");
 
     public static final Settings DEFAULT =
@@ -34,7 +38,7 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
 
     public Settings(int port, boolean allowLan, String remoteDns, String directDns, String testUrl, String logLevel,
             boolean bypassLan, List<Rule> rules) {
-        this(port, allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, false, false, true, true, rules);
+        this(port, allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, false, false, true, true, "off", false, rules);
     }
 
     /** The settings by the names they have in the file. */
@@ -47,6 +51,8 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
         values.put("at_boot", atBoot ? "yes" : "no");
         values.put("auto_update", autoUpdate ? "yes" : "no");
         values.put("check_updates", checkUpdates ? "yes" : "no");
+        values.put("fragment", fragment);
+        values.put("plain_icons", plainIcons ? "yes" : "no");
         values.put("remote_dns", remoteDns);
         values.put("direct_dns", directDns);
         values.put("test_url", testUrl);
@@ -56,7 +62,7 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
 
     public Settings withRules(List<Rule> value) {
         return new Settings(port, allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, ipv6, atBoot,
-                autoUpdate, checkUpdates, value);
+                autoUpdate, checkUpdates, fragment, plainIcons, value);
     }
 
     /** Changes one line of the file, and keeps the others and the comments. */
@@ -124,7 +130,15 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
         return new Settings(port(all.get("port")), yes(all.get("allow_lan")), address(all.get("remote_dns")),
                 all.get("direct_dns").equals("system") ? "system" : address(all.get("direct_dns")), web(all.get("test_url")),
                 level(all.get("log_level")), yes(all.get("bypass_lan")), yes(all.get("ipv6")), yes(all.get("at_boot")),
-                yes(all.get("auto_update")), yes(all.get("check_updates")), rules);
+                yes(all.get("auto_update")), yes(all.get("check_updates")), fragment(all.get("fragment")),
+                yes(all.get("plain_icons")), rules);
+    }
+
+    private static String fragment(String value) {
+        if (!FRAGMENTS.contains(value)) {
+            throw new IllegalArgumentException("fragment must be one of " + String.join(", ", FRAGMENTS));
+        }
+        return value;
     }
 
     private static String level(String value) {

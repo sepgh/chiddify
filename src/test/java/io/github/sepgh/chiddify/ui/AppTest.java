@@ -2,14 +2,17 @@ package io.github.sepgh.chiddify.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.tamboui.buffer.Buffer;
 import dev.tamboui.layout.Rect;
+import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.RealCore;
 import io.github.sepgh.chiddify.app.Actions;
 import io.github.sepgh.chiddify.core.CoreApi;
 import io.github.sepgh.chiddify.core.CoreService;
+import io.github.sepgh.chiddify.importer.Input;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rejected;
@@ -602,5 +605,64 @@ class AppTest {
         }
         assertEquals(List.of("p1", "p3", "p5"),
                 Actions.subscriptions(new State(due, State.AUTO, "rule", false), true).stream().map(Profile::id).toList());
+    }
+
+    @Test
+    void plainIcons() {
+        demo();
+        assertTrue(draw(80, 24).contains("○"));
+        app.actions().set("plain_icons", "yes");
+        app.reload();
+        for (String key : List.of("1", "2", "3", "4", "5", "7", "?")) {
+            keys(key);
+            String screen = draw(80, 24);
+            assertTrue(screen.chars().noneMatch(c -> "●○◌…↓↑·›✕▌─│├┤╭╮╰╯▁█▓░↯★".indexOf(c) >= 0), screen);
+        }
+    }
+
+    @Test
+    void aQrCodeNeedsRoom() {
+        demo();
+        app.open(new QrCode(app, "Oslo", java.util.Collections.nCopies(30, "█".repeat(60))));
+        assertTrue(draw(80, 24).contains("too small"));
+        assertTrue(draw(80, 40).contains("█".repeat(60)));
+        keys("Esc");
+        assertFalse(draw(80, 40).contains("█".repeat(60)));
+    }
+
+    /** The server of a subscription stays, because its next update would undo the change. */
+    @Test
+    void editedServers() {
+        Actions real = app.actions();
+        real.add((Input.Entries) Actions.read("trojan://pw@example.com:443?sni=a.example#Oslo"), null);
+        store.update(s -> s.withProfile(profile("p1", "Work", s.active())).withoutProfile(Actions.LOCAL));
+        Server oslo = real.state().active().getFirst();
+        long before = real.state().active().size();
+        Server mine = real.edited(oslo, real.json(oslo).replace("Oslo", "Mine"));
+        assertEquals(before + 1, real.state().active().size());
+        real.use(mine.id());
+        Server again = real.edited(mine, real.json(mine).replace("\"Mine\"", "\"Other\"").replaceFirst("\"server_port\": \\d+", "\"server_port\": 4444"));
+        assertEquals(before + 1, real.state().active().size());
+        assertEquals(4444, again.port());
+        assertEquals(again.id(), real.state().selected());
+        assertThrows(Failure.class, () -> real.edited(again, "{}"));
+        assertThrows(Failure.class, () -> real.edited(again, real.json(again).replace("4444", "\"x\"")));
+    }
+
+    /** The core does not start when a server connects through one that is not there. */
+    @Test
+    void aServerThatOthersConnectThrough() {
+        Actions real = app.actions();
+        String one = "{\"type\":\"trojan\",\"server\":\"example.com\",\"password\":\"pw\",\"tls\":{\"enabled\":true},";
+        real.add((Input.Entries) Actions.read("{\"outbounds\":[" + one + "\"tag\":\"A\",\"server_port\":443}," + one
+                + "\"tag\":\"B\",\"server_port\":444,\"detour\":\"A\"}]}"), null);
+        Server a = real.state().active().stream().filter(s -> s.name().equals("A")).findFirst().orElseThrow();
+        Server fresh = real.edited(a, real.json(a).replace("443", "445"));
+        Server b = real.state().active().stream().filter(s -> s.name().equals("B")).findFirst().orElseThrow();
+        assertEquals(fresh.id(), b.detour());
+        assertThrows(Failure.class, () -> real.delete(fresh));
+        real.delete(b);
+        real.delete(fresh);
+        assertEquals(List.of(), real.state().active());
     }
 }

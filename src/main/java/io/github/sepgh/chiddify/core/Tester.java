@@ -46,7 +46,7 @@ public final class Tester {
         Thread cleanup = null;
         try {
             config = SafeFiles.temporary(paths.core(),
-                    Json.write(CoreConfig.build(state.withSelected(State.AUTO), settings, endpoint, null, false)));
+                    Json.write(CoreConfig.build(state.withSelected(State.AUTO), settings, endpoint, null, false, null)));
             core = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(paths.core().toFile())
                     .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .redirectInput(Path.of("/dev/null").toFile()).start();

@@ -15,7 +15,9 @@ import java.util.Optional;
  */
 public record Rule(boolean on, String action, String kind, String value) {
     public static final List<String> ACTIONS = List.of("proxy", "direct", "block");
-    public static final List<String> KINDS = List.of("domain", "suffix", "keyword", "ip", "port", "process");
+    public static final List<String> KINDS = List.of("domain", "suffix", "keyword", "ip", "port", "process", "list", "country");
+    /** Ready-made lists of sites and addresses. */
+    public static final List<String> LISTS = List.of("ads", "malware", "phishing", "miners");
     private static final String OFF = "off ";
 
     /**
@@ -45,9 +47,9 @@ public record Rule(boolean on, String action, String kind, String value) {
             throw new IllegalArgumentException("a rule is for one of " + String.join(", ", KINDS));
         }
         String guess = parts[1].matches("\\d+(-\\d+)?") ? "port" : address(parts[1].replaceFirst("/.*", "")).isPresent()
-                ? "ip" : parts[1].contains(".") ? "suffix" : null;
+                ? "ip" : parts[1].contains(".") ? "suffix" : LISTS.contains(kind) ? "list" : null;
         if (guess == null) {
-            throw new IllegalArgumentException("say what \"" + parts[1] + "\" is: domain, suffix, keyword or process");
+            throw new IllegalArgumentException("say what \"" + parts[1] + "\" is: domain, suffix, keyword, process or country");
         }
         return new Rule(on, action, guess, checked(guess, parts[1]));
     }
@@ -80,6 +82,21 @@ public record Rule(boolean on, String action, String kind, String value) {
                     throw new IllegalArgumentException("\"" + value + "\" is not an address or a range such as 192.0.2.0/24");
                 }
                 return value;
+            }
+            case "list" -> {
+                String name = value.toLowerCase(Locale.ROOT);
+                if (!LISTS.contains(name)) {
+                    throw new IllegalArgumentException("the lists are " + String.join(", ", LISTS));
+                }
+                return name;
+            }
+            case "country" -> {
+                // Its official letters are gb, and nobody uses them.
+                String code = value.equalsIgnoreCase("uk") ? "gb" : value.toLowerCase(Locale.ROOT);
+                if (!List.of(Locale.getISOCountries()).contains(code.toUpperCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("a country has two letters, such as de for Germany");
+                }
+                return code;
             }
             case "port" -> {
                 String[] parts = value.split("-", 2);
@@ -114,6 +131,16 @@ public record Rule(boolean on, String action, String kind, String value) {
         }
     }
 
+    /** What the names of a country's sites end in. */
+    public List<String> endings() {
+        return value.equals("gb") ? List.of(".uk", ".gb") : List.of("." + value);
+    }
+
+    /** Whether this needs a list that chiddify downloads. */
+    public boolean listed() {
+        return kind.equals("list") || kind.equals("country");
+    }
+
     /** Whether a connection to this host and port gets this rule. Nobody knows here which program would make it. */
     public boolean matches(String host, int port) {
         String name = host.toLowerCase(Locale.ROOT);
@@ -126,6 +153,7 @@ public record Rule(boolean on, String action, String kind, String value) {
                 String[] parts = value.split("-", 2);
                 yield port >= Integer.parseInt(parts[0]) && port <= Integer.parseInt(parts[parts.length - 1]);
             }
+            case "country" -> endings().stream().anyMatch(name::endsWith);
             default -> false;
         };
     }

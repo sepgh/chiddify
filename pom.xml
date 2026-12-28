@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.sepgh</groupId>
   <artifactId>chiddify</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <name>chiddify</name>
   <description>Hiddify for CUI</description>
   <licenses>
@@ -29,6 +29,11 @@
       <groupId>dev.tamboui</groupId>
       <artifactId>tamboui-panama-backend</artifactId>
       <version>${tamboui.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.nayuki</groupId>
+      <artifactId>qrcodegen</artifactId>
+      <version>1.8.0</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

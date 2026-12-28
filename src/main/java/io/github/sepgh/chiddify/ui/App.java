@@ -75,12 +75,13 @@ final class App {
     private static final long NOTICE_TIME = 6_000;
     /** Kinds of work that may run next to each other, but not twice at once. */
     static final String CONNECTION = "connection";
+    private static final String LISTS = "lists";
     static final String PROFILES = "profiles";
     static final String SETTINGS = "settings";
     private static final int CONNECTIONS = 4;
 
     private final Actions actions;
-    private final Look look;
+    private Look look;
     private final Jobs jobs;
     private final Runnable lookForConnection;
     private final List<Screen> screens;
@@ -274,6 +275,7 @@ final class App {
         }
         try {
             settings = actions.settings();
+            look = look.withPlainIcons(settings.plainIcons());
             rules = actions.rules();
         } catch (Failure e) {
             // The last good ones stay on the screen.
@@ -374,6 +376,10 @@ final class App {
             Runnable result;
             try {
                 String done = work.get();
+                if (kind.equals(CONNECTION) && actions.listsMissing() && actions.runningIfKnown().isPresent()) {
+                    // The core reads them at once, so nobody has to wait for them.
+                    jobs.post(this::loadLists);
+                }
                 result = () -> {
                     if (done != null) {
                         notice(done);
@@ -391,6 +397,21 @@ final class App {
                 last.run();
                 lookForConnection.run();
             });
+        });
+    }
+
+    private void loadLists() {
+        if (busy.containsKey(LISTS)) {
+            // That job looks again at its end.
+            return;
+        }
+        work(LISTS, "Loading rule lists", () -> {
+            int all = 0;
+            // Another rule may have come while this was busy. A list that does not load ends this with a message.
+            for (int now = -1; now != 0 && actions.listsMissing(); all += now) {
+                now = actions.loadLists(false);
+            }
+            return all == 0 ? null : "Loaded " + count(all, "rule list");
         });
     }
 

@@ -38,6 +38,18 @@ public class Fetcher {
 
     /** @param via an HTTP proxy, or null to connect directly */
     public Reply fetch(String url, String userAgent, InetSocketAddress via) throws IOException {
+        Raw raw = download(url, userAgent, via);
+        return new Reply(new String(raw.body(), StandardCharsets.UTF_8), raw.headers());
+    }
+
+    /** Any file, as it is. */
+    public byte[] file(URI address, InetSocketAddress via) throws IOException {
+        return download(address.toString(), Updater.USER_AGENT, via).body();
+    }
+
+    private record Raw(byte[] body, Map<String, String> headers) {}
+
+    private Raw download(String url, String userAgent, InetSocketAddress via) throws IOException {
         HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NEVER).version(HttpClient.Version.HTTP_1_1);
         builder.proxy(via == null ? HttpClient.Builder.NO_PROXY : ProxySelector.of(via));
@@ -62,7 +74,7 @@ public class Fetcher {
                     }
                     Map<String, String> headers = new HashMap<>();
                     response.headers().map().forEach((k, v) -> headers.put(k.toLowerCase(Locale.ROOT), utf8(v.getFirst())));
-                    return new Reply(read(in), headers);
+                    return new Raw(read(in), headers);
                 }
             }
             throw new IOException("the provider redirects too often");
@@ -115,7 +127,7 @@ public class Fetcher {
         return text.contains("\ufffd") ? header : text;
     }
 
-    private String read(InputStream in) throws IOException {
+    private byte[] read(InputStream in) throws IOException {
         AtomicBoolean late = new AtomicBoolean();
         Thread clock = Thread.ofVirtual().start(() -> {
             try {
@@ -127,7 +139,7 @@ public class Fetcher {
             }
         });
         try {
-            String text = readAll(in);
+            byte[] text = readAll(in);
             if (!late.get()) {
                 return text;
             }
@@ -141,7 +153,7 @@ public class Fetcher {
         throw new IOException("the provider did not send everything in time");
     }
 
-    private static String readAll(InputStream in) throws IOException {
+    private static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] part = new byte[16384];
         for (int n; (n = in.read(part)) >= 0;) {
@@ -150,6 +162,6 @@ public class Fetcher {
                 throw new IOException("the answer is too large");
             }
         }
-        return out.toString(StandardCharsets.UTF_8);
+        return out.toByteArray();
     }
 }

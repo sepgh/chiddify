@@ -50,6 +50,7 @@ chiddify in cui-linux, with demo servers. It uses the colours of your terminal.
 | ![Settings](docs/screenshots/settings.png) Settings | ![Help, on every screen](docs/screenshots/help.png) Help, on every screen |
 | ![The first start](docs/screenshots/welcome.png) The first start | ![Adding a subscription](docs/screenshots/add.png) Adding a subscription |
 | ![On the cui-linux home screen](docs/screenshots/home.png) On the cui-linux home screen | ![The same with commands](docs/screenshots/connect.png) The same with commands |
+| ![A server as a QR code](docs/screenshots/qr.png) A server as a QR code | |
 | ![Self-check and updates](docs/screenshots/update.png) Self-check and updates | ![TUN: goes off by itself when the network stops working](docs/screenshots/tun.png) TUN: goes off by itself when the network stops working |
 
 ## Documentation

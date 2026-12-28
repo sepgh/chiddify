@@ -30,17 +30,22 @@ final class Canvas {
         if (width <= 0 || y < 0 || y >= buffer.height()) {
             return x;
         }
-        String cut = cut(Text.visible(text), width);
+        String cut = look.icons(cut(Text.visible(text), width));
         buffer.setString(x, y, cut, style);
         return x + CharWidth.of(cut);
     }
 
     /** Writes text that ends before column {@code end}. Returns the column where it starts. */
     int right(int end, int y, int width, String text, Style style) {
-        String cut = cut(Text.visible(text), width);
+        String cut = look.icons(cut(Text.visible(text), width));
         int x = end - CharWidth.of(cut);
         buffer.setString(x, y, cut, style);
         return x;
+    }
+
+    /** Writes text as it is, with no other icons. */
+    void exact(int x, int y, String text, Style style) {
+        buffer.setString(x, y, text, style);
     }
 
     static String cut(String text, int width) {

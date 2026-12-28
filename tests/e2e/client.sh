@@ -84,6 +84,40 @@ echo "      core memory: $(awk '/^VmRSS/ {print $2}' "/proc/$pid/status") kB, ch
 ((pid > 1)) && kill -9 "$pid"
 sleep 5
 check "the core comes back after a crash" "exit=B" "$(page)"
+# The test server answers for this name, so that only the rule can stop it. A timeout (28) is not a block.
+ads() {
+	curl --silent --max-time 5 --proxy socks5h://127.0.0.1:$port http://pagead2.googlesyndication.com/
+	local code=$?
+	((code == 0)) || echo "curl: $code"
+}
+check "an advertising name without a rule" "exit=B" "$(ads)"
+echo "block ads" >"$work/config/chiddify/rules.conf"
+check "a ready-made list" "Loaded 1 rule list" "$("$chiddify" restart)"
+sleep 1
+site() { curl --silent --max-time 15 --output /dev/null --write-out '%{http_code}' --proxy socks5h://127.0.0.1:$port "$1"; }
+blocked=$(ads)
+check "it blocks" "yes" "$([[ $blocked == "curl: "* && $blocked != "curl: 28" ]] && echo yes || echo "$blocked")"
+check "and nothing else" "200" "$(site https://www.debian.org/)"
+rm "$work/config/chiddify/rules.conf"
+"$chiddify" restart >/dev/null
+check "without the rule again" "exit=B" "$(ads)"
+for fragment in records packets; do
+	echo -e "port = $port\nfragment = $fragment" >"$work/config/chiddify/settings.conf"
+	"$chiddify" restart >/dev/null
+	for server in A-reality A-xhttp C-trojan C-grpc C-anytls; do
+		"$chiddify" use "$server" >/dev/null
+		check "$fragment, $server" "exit=${server:0:1}" "$(page)"
+	done
+done
+echo "port = $port" >"$work/config/chiddify/settings.conf"
+for server in "${servers[@]}"; do
+	"$chiddify" share "$server"
+done >"$work/shared" 2>&1
+check "every server has a link" "$count links" "$(grep -c '://' "$work/shared") links"
+check "the same servers" "0 new" "$(XDG_STATE_HOME=$work/state2 "$chiddify" add "$work/shared" >/dev/null 2>&1
+	diff <(XDG_STATE_HOME=$work/state2 "$chiddify" list --json | grep -E '"(name|type|transport|host|port)"') \
+		<("$chiddify" list --json | grep -E '"(name|type|transport|host|port)"') | wc -l) new"
+check "a QR code" "▀" "$("$chiddify" share A-ws --qr)"
 check "disconnect" "Disconnected." "$("$chiddify" down)"
 check "no core is left" "0" "$(pgrep -u "$UID" -f "$work" | wc -l)"
 check "automatic choice" "the fastest server" "$("$chiddify" use auto >/dev/null; "$chiddify" up)"

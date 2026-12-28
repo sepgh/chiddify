@@ -10,6 +10,7 @@ import dev.tamboui.tui.event.MouseEvent;
 import dev.tamboui.tui.event.PasteEvent;
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.app.Actions;
+import io.github.sepgh.chiddify.app.Editor;
 import io.github.sepgh.chiddify.store.SafeFiles;
 import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
@@ -167,20 +168,8 @@ public final class Ui implements App.Jobs {
                     SafeFiles.write(edit.file(), edit.example());
                 }
                 long before = app.actions().changed();
-                String editor = env.getOrDefault("VISUAL", env.getOrDefault("EDITOR", ""));
-                // Ctrl+C is for the editor now. A handler that does nothing is not passed on to it, unlike ignoring.
-                SignalHandler interrupt = Signal.handle(new Signal("INT"), signal -> { });
-                SignalHandler quit = Signal.handle(new Signal("QUIT"), signal -> { });
-                int code;
-                try {
-                    code = new ProcessBuilder("/bin/sh", "-c", editor.isBlank()
-                        ? "for e in editor nano vi; do command -v $e >/dev/null && exec $e \"$1\"; done; exit 127"
-                        : editor + " \"$1\"", "sh", edit.file().toString()).inheritIO().start().waitFor();
-                } finally {
-                    Signal.handle(new Signal("INT"), interrupt);
-                    Signal.handle(new Signal("QUIT"), quit);
-                }
-                if (code == 127) {
+                int code = Editor.open(env, edit.file());
+                if (code == Editor.MISSING) {
                     app.problem("There is no editor. Set EDITOR to the one you want");
                     return;
                 }

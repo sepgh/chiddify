@@ -19,8 +19,11 @@ import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.json.JsonException;
 import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rejected;
+import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.share.Link;
+import io.github.sepgh.chiddify.store.Lists;
 import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.Rules;
 import io.github.sepgh.chiddify.store.SafeFiles;
@@ -290,6 +293,48 @@ public class Actions {
         }
     }
 
+    // Ready-made lists
+
+    /**
+     * Downloads the lists that rules need, through the connection. The core reads them at once. Without a connection
+     * this does nothing: the user may not want the site to see their own address.
+     *
+     * @param old also those that are more than a week old
+     * @return how many are new
+     */
+    public int loadLists(boolean old) {
+        List<Rule> rules = settings().rules();
+        Lists lists = new Lists(paths.lists());
+        List<String> due = lists.due(rules, old);
+        InetSocketAddress via = due.isEmpty() ? null : proxy();
+        if (via == null) {
+            return 0;
+        }
+        Failure problem = null;
+        for (String name : due) {
+            try {
+                lists.download(name, address -> new Fetcher().file(address, via));
+            } catch (IOException e) {
+                problem = new Failure("the rule list " + name + " could not be loaded (" + String.valueOf(e.getMessage()).replace("the provider",
+                        "the site") + "). Its rule does not work fully until then; chiddify tries again every hour");
+            }
+        }
+        if (problem != null) {
+            throw problem;
+        }
+        return due.size();
+    }
+
+    /** Whether a rule waits for its list. */
+    public boolean listsMissing() {
+        try {
+            return !new Lists(paths.lists()).due(settings().rules(), false).isEmpty();
+        } catch (Failure e) {
+            // Whoever starts a connection hears about a mistake in the settings.
+            return false;
+        }
+    }
+
     // News
 
     /** Looks for a new version of chiddify once a day, and remembers what it found. */
@@ -435,8 +480,7 @@ public class Actions {
         }
         long[] added = {0};
         State state = store.update(s -> {
-            Profile old = s.profiles().stream().filter(p -> p.id().equals(LOCAL)).findFirst().orElse(new Profile(LOCAL,
-                    LOCAL_NAME, null, null, 0, true, List.of(), List.of(), null, null, null, 0, 0, null));
+            Profile old = s.profiles().stream().filter(p -> p.id().equals(LOCAL)).findFirst().orElse(emptyLocal());
             List<Server> all = new ArrayList<>(old.servers());
             Set<String> ids = all.stream().map(Server::id).collect(Collectors.toSet());
             added[0] = 0;
@@ -516,8 +560,97 @@ public class Actions {
         store.update(s -> s.withServer(server.id(), old -> old.withFavourite(value)));
     }
 
+    private CoreParser parser() {
+        return new CoreParser(binary(), paths.core());
+    }
+
+    /** The link for other apps, or empty when a link cannot describe this server. */
+    public Optional<String> link(Server server) {
+        return Link.checked(server, parser());
+    }
+
+    /** The server as the core's own JSON, with the ones that it connects through. This can always be added again. */
+    public String json(Server server) {
+        List<Object> outbounds = new ArrayList<>();
+        List<Object> endpoints = new ArrayList<>();
+        State state = state();
+        Server next = server;
+        for (int i = 0; next != null && i < 8; i++) {
+            Map<String, Object> one = Json.object("tag", next.name());
+            one.putAll(next.outbound());
+            Server through = next.detour() == null ? null : state.server(next.detour()).orElse(null);
+            if (through != null) {
+                one.put("detour", through.name());
+            }
+            (next.endpoint() ? endpoints : outbounds).add(one);
+            next = through;
+        }
+        Map<String, Object> config = Json.object();
+        if (!outbounds.isEmpty()) {
+            config.put("outbounds", outbounds);
+        }
+        if (!endpoints.isEmpty()) {
+            config.put("endpoints", endpoints);
+        }
+        return Json.pretty(config);
+    }
+
+    /**
+     * Saves an edited server. One of a subscription stays as it is, because its next update would undo the change; the
+     * edited one goes to the user's own servers.
+     *
+     * @param text what {@link #json} gave, with changes
+     * @return the new server
+     */
+    public Server edited(Server old, String text) {
+        if (old.detour() != null) {
+            throw new Failure("this server connects through another one; chiddify cannot edit it");
+        }
+        if (!(read(text) instanceof Input.Entries entries)) {
+            throw new Failure("this is not a server");
+        }
+        ImportResult result = importer().read(entries, LOCAL, false);
+        if (!result.rejected().isEmpty()) {
+            throw new Failure("the core does not accept this: " + result.rejected().getFirst().reason());
+        }
+        if (result.servers().size() != 1) {
+            throw new Failure("this is not one server");
+        }
+        Server fresh = result.servers().getFirst().withFavourite(old.favourite());
+        store.update(s -> {
+            Profile local = s.profiles().stream().filter(p -> p.id().equals(LOCAL)).findFirst().orElse(emptyLocal());
+            List<Server> all = new ArrayList<>(local.servers());
+            int at = -1;
+            for (int i = 0; i < all.size(); i++) {
+                if (all.get(i).id().equals(old.id())) {
+                    at = i;
+                }
+            }
+            if (all.stream().anyMatch(o -> o.id().equals(fresh.id()) && !o.id().equals(old.id()))) {
+                throw new Failure("you already have this server");
+            }
+            if (at >= 0) {
+                all.set(at, fresh);
+                all.replaceAll(o -> old.id().equals(o.detour()) ? o.withDetour(fresh.id()) : o);
+            } else {
+                all.add(fresh);
+            }
+            State changed = s.withProfile(local.withServers(List.copyOf(all)));
+            return at >= 0 && s.selected().equals(old.id()) ? changed.withSelected(fresh.id()) : changed;
+        });
+        return fresh;
+    }
+
+    private static Profile emptyLocal() {
+        return new Profile(LOCAL, LOCAL_NAME, null, null, 0, true, List.of(), List.of(), null, null, null, 0, 0, null);
+    }
+
     /** Deletes a server that was added by hand. The next update would bring back one of a subscription. */
     public void delete(Server server) {
+        state().profiles().stream().flatMap(p -> p.servers().stream()).filter(s -> server.id().equals(s.detour())).findFirst()
+                .ifPresent(s -> {
+                    throw new Failure("\"" + s.name() + "\" connects through this server; delete that one first");
+                });
         change(LOCAL, p -> p.withServers(p.servers().stream().filter(s -> !s.id().equals(server.id())).toList()));
     }
 

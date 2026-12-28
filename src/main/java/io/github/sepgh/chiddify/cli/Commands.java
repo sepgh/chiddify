@@ -5,6 +5,7 @@ import io.github.sepgh.chiddify.Text;
 import io.github.sepgh.chiddify.Units;
 import io.github.sepgh.chiddify.Version;
 import io.github.sepgh.chiddify.app.Actions;
+import io.github.sepgh.chiddify.app.Editor;
 import io.github.sepgh.chiddify.core.CoreApi;
 import io.github.sepgh.chiddify.core.CoreService.Running;
 import io.github.sepgh.chiddify.core.SystemService;
@@ -15,6 +16,8 @@ import io.github.sepgh.chiddify.model.Rejected;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.model.Usage;
+import io.github.sepgh.chiddify.share.Qr;
+import io.github.sepgh.chiddify.store.SafeFiles;
 import io.github.sepgh.chiddify.store.Settings;
 import io.github.sepgh.chiddify.update.Checksum;
 import io.github.sepgh.chiddify.update.Installer;
@@ -70,13 +73,21 @@ final class Commands {
             case "list" -> list(new Arguments(command, rest, Set.of(JSON), Set.of("--profile")));
             case "test" -> test(new Arguments(command, rest, Set.of(JSON, "--all"), Set.of()));
             case "add" -> add(new Arguments(command, rest, Set.of(JSON), Set.of("--name", "--user-agent")));
+            case "share" -> share(new Arguments(command, rest, Set.of(JSON, "--qr"), Set.of()));
+            case "edit" -> edit(new Arguments(command, rest, Set.of(), Set.of()));
             case "sub" -> sub(rest);
             case "logs" -> logs(new Arguments(command, rest, Set.of("-f"), Set.of()));
             case "env" -> variables(new Arguments(command, rest, Set.of(), Set.of()));
             case "update" -> updates().update(new Arguments(command, rest,
                     Set.of(JSON, "--check", "--rollback", "--yes"), Set.of()));
             case UpdateCommand.AS_ROOT -> updates().asRoot(rest);
-            case "tun" -> new ServiceCommands(env, actions, in, out).tun(rest);
+            case "tun" -> {
+                int code = new ServiceCommands(env, actions, in, out).tun(rest);
+                if (actions.runningIfKnown().isPresent()) {
+                    lists(false);
+                }
+                yield code;
+            }
             case "service" -> new ServiceCommands(env, actions, in, out).service(rest);
             case ServiceCommands.AS_ROOT -> new ServiceCommands(env, actions, in, out).asRoot(rest);
             case "background" -> background(new Arguments(command, rest, Set.of(), Set.of()));
@@ -103,6 +114,7 @@ final class Commands {
             // The profile remembers a problem, and the next hour tries again.
             update(Actions.subscriptions(actions.state(), true), false);
         }
+        lists(true);
         if (settings.checkUpdates()) {
             try {
                 actions.lookForNews(() -> site().newest().map(Release::version));
@@ -111,6 +123,21 @@ final class Commands {
             }
         }
         return 0;
+    }
+
+    /** Loads the lists that rules wait for. A connection works without them. */
+    private void lists(boolean old) {
+        try {
+            if (!old && !actions.listsMissing()) {
+                return;
+            }
+            int loaded = actions.loadLists(old);
+            if (loaded > 0) {
+                out.line("Loaded " + count(loaded, "rule list") + ".");
+            }
+        } catch (Failure e) {
+            out.note(out.paint(Out.WARNING, "Careful: ") + e.getMessage() + ".");
+        }
     }
 
     private Running connected() {
@@ -136,6 +163,7 @@ final class Commands {
         if (running.get().tun()) {
             out.line("TUN is on: the traffic of every program goes through chiddify.");
         }
+        lists(false);
         return 0;
     }
 
@@ -148,6 +176,7 @@ final class Commands {
     private int restart(Arguments arguments) {
         arguments.none();
         out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(actions.restart()) + ".");
+        lists(false);
         return 0;
     }
 
@@ -269,6 +298,62 @@ final class Commands {
             out.table(rows);
         }
         return 0;
+    }
+
+    /** The answer is only the link, so that scripts can use it. It works like a password. */
+    private int share(Arguments arguments) {
+        Server server = find(actions.state(), arguments.one("which server"));
+        if (arguments.has(JSON)) {
+            out.line(actions.json(server).strip());
+            return 0;
+        }
+        Optional<String> link = actions.link(server);
+        if (link.isEmpty()) {
+            throw new Failure("no link can describe this server completely; this can: chiddify share --json");
+        }
+        if (arguments.has("--qr")) {
+            Qr.lines(link.get()).orElseThrow(() -> new Failure("the link is too long for a QR code")).forEach(out::dots);
+        } else {
+            out.line(link.get());
+        }
+        return 0;
+    }
+
+    private int edit(Arguments arguments) {
+        Server server = find(actions.state(), arguments.one("which server"));
+        if (!out.terminal()) {
+            throw new Failure("editing needs a terminal");
+        }
+        String before = actions.json(server);
+        Path file = null;
+        try {
+            file = SafeFiles.temporary(actions.paths().runtime().resolve("edit"), before);
+            while (true) {
+                if (Editor.open(env, file) == Editor.MISSING) {
+                    throw new Failure("there is no editor; set EDITOR to the one you want");
+                }
+                String after = Files.readString(file);
+                if (after.strip().equals(before.strip())) {
+                    out.line("Nothing was changed.");
+                    return 0;
+                }
+                try {
+                    Server fresh = actions.edited(server, after);
+                    out.line("Saved \"" + fresh.name() + "\" in " + Actions.LOCAL_NAME + ".");
+                    waiting();
+                    return 0;
+                } catch (Failure e) {
+                    out.note(out.paint(Out.ERROR, "Not saved: ") + e.getMessage());
+                    if (!out.agrees("Edit it again?", in)) {
+                        return Failure.GENERAL;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new Failure("cannot edit the server: " + e.getMessage());
+        } finally {
+            SafeFiles.delete(file);
+        }
     }
 
     private static Map<String, Object> describe(Server s, Profile profile, boolean selected) {
