@@ -54,7 +54,7 @@ class CoreTest {
     void setUp() throws Exception {
         binary = RealCore.path();
         paths = Paths.of(Map.of("HOME", home.toString()));
-        service = new CoreService(binary, paths, "chiddify-test-" + ProcessHandle.current().pid());
+        service = new CoreService(binary, paths, "chiddify-test-" + ProcessHandle.current().pid(), false);
         web = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         web.createContext("/", e -> {
             e.sendResponseHeaders(204, -1);
@@ -127,7 +127,7 @@ class CoreTest {
         assumeSystemd();
         assertTrue(service.running().isEmpty());
         try {
-            CoreService.Running running = service.start(state.withSelected(id("works")).withMode("global"), settings);
+            CoreService.Running running = service.start(state.withSelected(id("works")).withMode("global"), settings, false);
             assertEquals(settings.port(), running.proxyPort());
             assertTrue(running.pid() > 0 && running.since() > 1_700_000_000L);
             try (CoreApi api = new CoreApi(running.endpoint())) {
@@ -146,7 +146,7 @@ class CoreTest {
             }
             // A new start follows the saved choice, not what the core remembers.
             service.stop();
-            running = service.start(state.withSelected(id("works")), settings);
+            running = service.start(state.withSelected(id("works")), settings, false);
             try (CoreApi api = new CoreApi(running.endpoint())) {
                 assertEquals(id("works"), api.current(CoreConfig.SELECT));
             }
@@ -176,7 +176,7 @@ class CoreTest {
             List<Rule> rules = ((List<?>) c[0]).stream().map(r -> Rule.parse((String) r)).toList();
             Settings own = new Settings(settings.port(), false, "1.1.1.1", "system", settings.testUrl(), "warn", false, rules);
             try {
-                service.start(state.withSelected(id("dead")), own);
+                service.start(state.withSelected(id("dead")), own, false);
                 assertEquals(c[1], answers(name), rules + " by name");
                 assertEquals(c[2], answers(address), rules + " by address");
             } finally {
@@ -197,7 +197,7 @@ class CoreTest {
     void connectionsCanBeListedAndClosed() throws Exception {
         assumeSystemd();
         try (ServerSocket quiet = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
-            CoreService.Running running = service.start(state, settings);
+            CoreService.Running running = service.start(state, settings, false);
             try (CoreApi api = new CoreApi(running.endpoint());
                     java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(), settings.port())) {
                 socket.setSoTimeout(5000);
@@ -244,7 +244,7 @@ class CoreTest {
                     "http://" + host + ":" + web.getAddress().getPort() + "/", "debug");
             Path config = home.resolve("loud.json");
             Path log = home.resolve("loud.log");
-            Files.writeString(config, Json.write(CoreConfig.build(state, loud, Endpoint.create(), null)));
+            Files.writeString(config, Json.write(CoreConfig.build(state, loud, Endpoint.create(), null, false)));
             Process core = new ProcessBuilder(binary.toString(), "srun", "-c", config.toString()).directory(home.toFile())
                     .redirectErrorStream(true).redirectOutput(log.toFile()).start();
             try {
@@ -268,7 +268,7 @@ class CoreTest {
     void aBusyPortIsExplained() throws Exception {
         assumeSystemd();
         try (ServerSocket busy = new ServerSocket(settings.port(), 1, InetAddress.getLoopbackAddress())) {
-            Failure failure = assertThrows(Failure.class, () -> service.start(state, settings));
+            Failure failure = assertThrows(Failure.class, () -> service.start(state, settings, false));
             assertTrue(failure.getMessage().contains("port " + busy.getLocalPort() + " is already used"));
         }
         assertTrue(service.running().isEmpty());
@@ -303,16 +303,31 @@ class CoreTest {
                 {"type":"socks","tag":"b","server":"192.0.2.2","server_port":1080}]}""");
         List<Server> servers = new Importer(new CoreParser(binary, paths.core())).read(input, "p", false).servers();
         State chained = State.empty().withProfile(state.profiles().getFirst().withServers(servers));
-        Map<String, Object> config = CoreConfig.build(chained, settings, Endpoint.create(), null);
+        Map<String, Object> config = CoreConfig.build(chained, settings, Endpoint.create(), null, false);
         Map<String, Object> a = Json.maps(config, "outbounds").get(3);
         assertEquals(servers.get(1).id(), a.get("detour"));
         assertNotEquals(a.get("tag"), a.get("detour"));
         assertEquals(List.of(), Json.asList(config.get("inbounds")));
     }
 
+    /** What the core really does with TUN is tested on a whole system, by tests/e2e/service.sh. */
+    @Test
+    void tunTakesDnsAndHidesIpv6() {
+        Map<String, Object> config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), true);
+        Map<String, Object> tun = Json.maps(config, "inbounds").get(1);
+        assertEquals("tun", tun.get("type"));
+        assertEquals(true, tun.get("auto_route"));
+        Map<String, Object> first = Json.maps(Json.asMap(config.get("dns")), "rules").getFirst();
+        assertEquals(List.of("AAAA"), first.get("query_type"));
+        assertEquals("predefined", first.get("action"));
+        config = CoreConfig.build(state, settings, Endpoint.create(), Path.of("/x"), false);
+        assertEquals(1, Json.maps(config, "inbounds").size());
+        assertEquals("Direct", Json.maps(Json.asMap(config.get("dns")), "rules").getFirst().get("clash_mode"));
+    }
+
     @Test
     void noServers() {
-        assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null));
+        assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null, false));
     }
 
     @Test

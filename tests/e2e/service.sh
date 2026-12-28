@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Test the system service and TUN: install it, take all traffic, undo, crash, boot, and remove it.
+# usage: service.sh PACKAGE SERVER_HOST
+# Changes this system and its network with sudo, so run it in a VM or a container, as a user who may use sudo without
+# a password. servers.py must run on another machine: TUN would send a local server's own traffic back to it.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+package=$(realpath "$1") host=$2
+unset CHIDDIFY_UNIT CHIDDIFY_CORE XDG_STATE_HOME XDG_CONFIG_HOME
+# shellcheck source=tests/e2e/system.sh
+source "$here/system.sh"
+[[ ! -e $HOME/.local/state/chiddify && ! -e $HOME/.config/chiddify ]] || {
+	echo "this user has chiddify data already" >&2
+	exit 1
+}
+failed=0
+# shellcheck disable=SC2317,SC2329 # used by trap
+cleanup() {
+	[[ -z $(installed) ]] || purge_package
+	rm -rf "$HOME/.local/state/chiddify" "$HOME/.config/chiddify"
+}
+trap cleanup EXIT
+
+# check NAME EXPECTED ACTUAL: the actual text must contain the expected one.
+check() {
+	if [[ $3 == *"$2"* ]]; then
+		echo "ok    $1"
+	else
+		echo "FAIL  $1: expected \"$2\", got: $3"
+		failed=1
+	fi
+}
+# The servers answer for this address themselves, and nobody else on the internet has it.
+direct() { curl --noproxy '*' --silent --max-time "${1:-8}" http://203.0.113.7/ || echo "no answer"; }
+proxied() { curl --silent --max-time 8 --proxy socks5h://127.0.0.1:2080 http://check.test/ || echo "no answer"; }
+main() { systemctl show chiddify.service -p "$1" --value; }
+leftovers() { echo "$(ip rule | grep -c 2022) rules, $(ip -br link | grep -c chiddify) interfaces"; }
+# until SECONDS COMMAND...: wait until the command works.
+until_true() {
+	local end=$((SECONDS + $1))
+	shift
+	until "$@" >/dev/null 2>&1; do
+		((SECONDS < end)) || return 1
+		sleep 0.5
+	done
+}
+
+install_package "$package"
+mkdir -p "$HOME/.config/chiddify"
+chiddify add "http://$host:19080/all" >/dev/null 2>&1
+chiddify use A-ws >/dev/null
+echo "== the service"
+check "connect without the service" "Connected through A-ws" "$(chiddify up)"
+check "TUN needs the service" "nobody can answer" "$(chiddify tun on 2>&1 </dev/null)"
+check "install while connected" "You are connected through it" "$(chiddify service install 2>&1)"
+check "the old service is gone" "inactive" "$(systemctl --user is-active chiddify.service)"
+pid=$(main MainPID)
+check "the core runs as the user" "$USER" "$(ps -o user:32= -p "$pid")"
+check "its only right is the network" "0000000000001000" "$(sed -n 's/^CapEff:\t//p' "/proc/$pid/status")"
+check "it cannot get more" "0000000000001000" "$(sed -n 's/^CapBnd:\t//p' "/proc/$pid/status")"
+check "traffic" "exit=A" "$(proxied)"
+check "no TUN yet" "no answer" "$(direct 3)"
+check "restart without a password" "Connected" "$(chiddify restart 2>&1)"
+check "another unit is refused" "code 1" "$(systemctl --no-ask-password start chiddify-undo.service >/dev/null 2>&1; echo "code $(($? > 0))")"
+check "still connected" "exit=A" "$(proxied)"
+check "logs" "code 0" "$(chiddify logs >/dev/null; echo "code $?")"
+check "doctor" "system service, connected" "$(chiddify doctor)"
+
+echo "== TUN"
+check "turn it on" "TUN stays on" "$(chiddify tun on --yes 2>&1)"
+check "traffic of a program without a proxy" "exit=A" "$(direct)"
+check "the proxy still works" "exit=A" "$(proxied)"
+check "status" '"tun": true' "$(chiddify status --json)"
+chiddify use B-ws >/dev/null
+check "another server" "exit=B" "$(direct)"
+check "names" "20" "$(curl --noproxy '*' --silent --max-time 15 --output /dev/null --write-out '%{http_code}' https://www.debian.org/)"
+check "no IPv6 addresses" "none" "$(python3 -c '
+import socket
+try: print(socket.getaddrinfo("www.debian.org", 443, socket.AF_INET6))
+except socket.gaierror: print("none")')"
+check "the local network" "answer" "$(curl --noproxy '*' --silent --max-time 5 "http://$host:19080/all" >/dev/null && echo answer)"
+check "test servers meanwhile" " ms " "$(chiddify test B-kcp)"
+echo "direct ip 203.0.113.7" >"$HOME/.config/chiddify/rules.conf"
+chiddify restart >/dev/null
+check "a rule for direct traffic" "no answer" "$(direct 3)"
+rm "$HOME/.config/chiddify/rules.conf"
+chiddify restart >/dev/null
+check "TUN stays after a restart" "exit=B" "$(direct)"
+kill -9 "$(main MainPID)"
+sleep 0.3
+check "the network after a crash" "answer" "$(curl --noproxy '*' --silent --max-time 5 "http://$host:19080/all" >/dev/null && echo answer)"
+sleep 4
+check "TUN comes back after a crash" "exit=B" "$(direct)"
+chiddify down >/dev/null
+check "nothing is left after disconnecting" "0 rules, 0 interfaces" "$(leftovers)"
+check "turn it off" "TUN is off" "$(chiddify tun off)"
+
+echo "== nobody confirms"
+chiddify up >/dev/null
+python3 -I - <<'PY'
+import os, pty, time
+child, terminal = pty.fork()
+if child == 0:
+    os.execvp("chiddify", ["chiddify", "tun", "on"])
+seen = b""
+while b"Keep it?" not in seen:
+    seen += os.read(terminal, 4096)
+# The whole program is gone, as when the computer cannot be reached any more.
+os.kill(child, 9)
+os.waitpid(child, 0)
+PY
+check "TUN is on at first" "exit=B" "$(direct)"
+until_true 40 bash -c '! ip -br link | grep -q chiddify'
+until_true 15 bash -c 'chiddify status'
+check "TUN went off by itself" "0 rules, 0 interfaces" "$(leftovers)"
+check "the proxy goes on" "exit=B" "$(proxied)"
+check "TUN is not remembered" "off" "$(chiddify service status | grep TUN)"
+
+echo "== boot"
+chiddify down >/dev/null
+sudo systemctl start chiddify-boot.service
+check "not at boot unless asked" "Not connected" "$(chiddify status)"
+echo "at_boot = yes" >>"$HOME/.config/chiddify/settings.conf"
+sudo systemctl start chiddify-boot.service
+check "at boot" "exit=B" "$(proxied)"
+
+echo "== updates in the background"
+check "the timer" "active" "$(systemctl --user is-active chiddify-background.timer)"
+python3 - <<'PY'
+import json, pathlib
+file = pathlib.Path.home() / ".local/state/chiddify/state.json"
+state = json.loads(file.read_text())
+for profile in state["profiles"]:
+    profile["checked"] = 1
+file.write_text(json.dumps(state))
+PY
+check "a run" "success" "$(systemctl --user start chiddify-background.service && echo success)"
+check "a subscription that is due" "yes" "$(python3 -c '
+import json, pathlib
+state = json.loads((pathlib.Path.home() / ".local/state/chiddify/state.json").read_text())
+print("yes" if all(p["checked"] > 1 for p in state["profiles"]) else "no")')"
+
+echo "== remove"
+chiddify tun on --yes >/dev/null 2>&1
+check "uninstall the service" "The system service is gone" "$(chiddify service uninstall 2>&1)"
+check "nothing of it is left" "0 rules, 0 interfaces 0" "$(leftovers) $(sudo find /etc/systemd /etc/polkit-1 -name '*chiddify*' | wc -l)"
+check "connected without it" "exit=B" "$(proxied)"
+chiddify service install >/dev/null 2>&1
+reinstall_package "$package"
+check "a reinstallation keeps the service" "exit=B" "$(proxied)"
+remove_package
+check "removing the package removes it" "0 inactive" "$(sudo find /etc/systemd /etc/polkit-1 -name '*chiddify*' | wc -l) $(systemctl is-active chiddify.service)"
+((failed == 0)) && echo "service test passed"
+exit "$failed"

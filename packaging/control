@@ -4,6 +4,7 @@ Architecture: amd64
 Maintainer: sepgh <sepgh@users.noreply.github.com>
 Installed-Size: @SIZE@
 Depends: libc6 (>= 2.34), libgcc-s1, zlib1g, systemd, ca-certificates
+Recommends: polkitd
 Section: net
 Priority: optional
 Homepage: https://github.com/sepgh/chiddify

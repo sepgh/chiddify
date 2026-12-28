@@ -198,6 +198,7 @@ public final class Ui implements App.Jobs {
                 for (int c = System.in.read(); c >= 0 && c != '\n';) {
                     c = System.in.read();
                 }
+                app.back();
             }
         }
     }

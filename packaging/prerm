@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# An upgrade keeps the system service.
+if [ "$1" = remove ] && [ -e /etc/systemd/system/chiddify.service ]; then
+	/usr/bin/chiddify service-as-root uninstall || true
+fi

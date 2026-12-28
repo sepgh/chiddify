@@ -40,6 +40,18 @@ final class App {
         /** @return ends the work early */
         Runnable start(Runnable work);
 
+        /** Runs something on the interface's thread after a while. */
+        default void after(long milliseconds, Runnable change) {
+            start(() -> {
+                try {
+                    Thread.sleep(milliseconds);
+                    post(change);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+
         /** Runs something on the interface's thread, and draws again. */
         void post(Runnable change);
     }
@@ -79,6 +91,7 @@ final class App {
     private Prompt answered;
     private Canvas canvas;
     private boolean ended;
+    private boolean tunNext;
     private Aside aside;
     private final Commands commands;
     private final Consumer<String> clipboard;
@@ -88,6 +101,7 @@ final class App {
     private Rules rules = new Rules(List.of(), List.of(), List.of());
     private List<CoreApi.Connection> connections = List.of();
     private boolean loaded;
+    private Optional<String> news = Optional.empty();
     private Running running;
     private boolean looked;
     private String current = "";
@@ -148,6 +162,11 @@ final class App {
 
     boolean ended() {
         return ended;
+    }
+
+    /** The newer version of chiddify that a look in the background found. */
+    Optional<String> news() {
+        return news;
     }
 
     Settings settings() {
@@ -246,6 +265,7 @@ final class App {
     void reload() {
         try {
             state = actions.state();
+            news = actions.news();
             loaded = true;
         } catch (Failure e) {
             if (loaded || notice.isEmpty()) {
@@ -436,6 +456,58 @@ final class App {
                 case "global" -> ", everything goes through the server";
                 default -> ", nothing goes through the server";
             };
+        });
+    }
+
+    void toggleTun() {
+        if (running != null && running.tun() || state.tun()) {
+            work(CONNECTION, "Turning TUN off", () -> {
+                actions.tunOff();
+                return "TUN is off";
+            });
+        } else if (state.active().isEmpty()) {
+            problem("There is no server yet. Press a to add one");
+        } else if (!actions.service(false).system()) {
+            open(new Confirm(this, "TUN", "It needs chiddify's system service. Install it now?", () -> {
+                tunNext = true;
+                aside(new Aside.Command(List.of("service", "install")));
+            }));
+        } else {
+            work(CONNECTION, "Turning TUN on", () -> {
+                Running now = actions.tryTun();
+                jobs.post(() -> {
+                    connection(Optional.of(now));
+                    Trial trial = new Trial(this);
+                    open(trial);
+                    jobs.after(Trial.SECONDS * 1000L, () -> {
+                        if (overlay == trial) {
+                            endTrial(false);
+                        }
+                    });
+                });
+                return null;
+            });
+        }
+    }
+
+    /** The user is back from a command that had the whole terminal. */
+    void back() {
+        reload();
+        if (tunNext && actions.service(false).system()) {
+            toggleTun();
+        }
+        tunNext = false;
+    }
+
+    void endTrial(boolean keep) {
+        close();
+        work(CONNECTION, keep ? "Keeping TUN" : "Turning TUN off", () -> {
+            if (keep) {
+                actions.keepTun();
+                return "TUN stays on, also for later connections";
+            }
+            actions.tunOff();
+            return "TUN is off again";
         });
     }
 
@@ -728,6 +800,9 @@ final class App {
         if (running != null) {
             end = canvas.right(end, 1, 30, "↓ " + Units.bytes(speed.down()) + "/s  ↑ " + Units.bytes(speed.up()) + "/s",
                     look.plain());
+        }
+        if (running != null && running.tun()) {
+            x = canvas.text(x + 3, 1, end - x - 4, "TUN", look.accent());
         }
         x = canvas.text(x + 3, 1, end - x - 4, state.mode(), look.secondary());
         String delay = delay(current()).filter(OptionalLong::isPresent).map(d -> " · " + d.getAsLong() + " ms").orElse("");

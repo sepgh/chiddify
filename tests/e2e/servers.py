@@ -31,6 +31,8 @@ LISTEN = sys.argv[5] if len(sys.argv) > 5 else "127.0.0.1"
 SUBSCRIPTION = 19080
 # The site that REALITY servers imitate. It runs here, so that no test depends on a site elsewhere.
 SITE, SITE_PORT = "site.test", 19443
+# The servers also answer for this address, for clients that cannot send a name. It belongs to nobody.
+PAGE = "203.0.113.7"
 
 DIRECTORY.mkdir(parents=True, exist_ok=True)
 user = str(uuid.uuid4())
@@ -59,7 +61,8 @@ def server(name, port, page):
                      inbound(port + 3, "kcp", finalmask={"udp": [{"type": "mkcp-legacy"}]})],
         "outbounds": [{"protocol": "freedom", "tag": "direct", "settings": allow},
                       {"protocol": "freedom", "tag": "page", "settings": {"redirect": f"127.0.0.1:{page}", **allow}}],
-        "routing": {"rules": [{"type": "field", "domain": ["full:check.test"], "outboundTag": "page"}]}}
+        "routing": {"rules": [{"type": "field", "domain": ["full:check.test"], "outboundTag": "page"},
+                              {"type": "field", "ip": [PAGE], "outboundTag": "page"}]}}
     path = DIRECTORY / f"{name}.json"
     path.write_text(json.dumps(config))
     start = f"vless://{user}@{HOST}"
@@ -130,7 +133,7 @@ def other_protocols(name, port, page):
     for i, ((kind, options, link), label) in enumerate(zip(kinds, names)):
         inbounds.append({"type": kind, "tag": label, "listen": LISTEN, "listen_port": port + i, **options})
         more.append(link if kind == "vmess" else link % f"{HOST}:{port + i}" + f"#{name}-{label}")
-    if len(sys.argv) > 5:
+    if LISTEN.startswith("127.") and len(sys.argv) > 5:
         inbounds.append({"type": "shadowsocks", "tag": "ipv6", "listen": "::1", "listen_port": port + 20,
                          "method": "aes-256-gcm", "password": user})
         more.append(f"ss://{secret}@[::1]:{port + 20}#{name}-ipv6")
@@ -145,6 +148,7 @@ def other_protocols(name, port, page):
         "route": {
             "default_domain_resolver": "dns",
             "rules": [
+                {"ip_cidr": [PAGE], "outbound": "page", "override_address": "127.0.0.1", "override_port": page},
                 {"domain": ["check.test"], "outbound": "page", "override_address": "127.0.0.1", "override_port": page},
                 # AnyTLS sends UDP over TCP, and the core does not compare its names with the rule above.
                 {"inbound": ["anytls"], "network": "udp", "outbound": "page"}],

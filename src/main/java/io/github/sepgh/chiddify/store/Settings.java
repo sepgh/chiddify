@@ -15,10 +15,14 @@ import java.util.Map;
  * The user's settings file: lines of {@code name = value}, with # for comments.
  *
  * @param bypassLan whether private networks stay direct
+ * @param ipv6 whether programs hear of IPv6 addresses in TUN mode
+ * @param atBoot whether the system service connects when the computer starts
+ * @param autoUpdate whether subscriptions are updated in the background
+ * @param checkUpdates whether chiddify looks for its own new versions in the background
  * @param rules from the rules file, which {@link Rules} reads
  */
 public record Settings(int port, boolean allowLan, String remoteDns, String directDns, String testUrl, String logLevel,
-        boolean bypassLan, List<Rule> rules) {
+        boolean bypassLan, boolean ipv6, boolean atBoot, boolean autoUpdate, boolean checkUpdates, List<Rule> rules) {
     public static final List<String> LEVELS = List.of("debug", "info", "warn", "error");
 
     public static final Settings DEFAULT =
@@ -28,12 +32,21 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
         this(port, allowLan, remoteDns, directDns, testUrl, logLevel, true, List.of());
     }
 
+    public Settings(int port, boolean allowLan, String remoteDns, String directDns, String testUrl, String logLevel,
+            boolean bypassLan, List<Rule> rules) {
+        this(port, allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, false, false, true, true, rules);
+    }
+
     /** The settings by the names they have in the file. */
     public Map<String, String> values() {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("port", String.valueOf(port));
         values.put("allow_lan", allowLan ? "yes" : "no");
         values.put("bypass_lan", bypassLan ? "yes" : "no");
+        values.put("ipv6", ipv6 ? "yes" : "no");
+        values.put("at_boot", atBoot ? "yes" : "no");
+        values.put("auto_update", autoUpdate ? "yes" : "no");
+        values.put("check_updates", checkUpdates ? "yes" : "no");
         values.put("remote_dns", remoteDns);
         values.put("direct_dns", directDns);
         values.put("test_url", testUrl);
@@ -42,7 +55,8 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
     }
 
     public Settings withRules(List<Rule> value) {
-        return new Settings(port, allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, value);
+        return new Settings(port, allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, ipv6, atBoot,
+                autoUpdate, checkUpdates, value);
     }
 
     /** Changes one line of the file, and keeps the others and the comments. */
@@ -103,22 +117,21 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
     }
 
     private Settings with(String name, String value) {
-        return switch (name) {
-            case "port" -> new Settings(port(value), allowLan, remoteDns, directDns, testUrl, logLevel, bypassLan, rules);
-            case "allow_lan" -> new Settings(port, yes(value), remoteDns, directDns, testUrl, logLevel, bypassLan, rules);
-            case "bypass_lan" -> new Settings(port, allowLan, remoteDns, directDns, testUrl, logLevel, yes(value), rules);
-            case "remote_dns" -> new Settings(port, allowLan, address(value), directDns, testUrl, logLevel, bypassLan, rules);
-            case "direct_dns" -> new Settings(port, allowLan, remoteDns, value.equals("system") ? value : address(value),
-                    testUrl, logLevel, bypassLan, rules);
-            case "test_url" -> new Settings(port, allowLan, remoteDns, directDns, web(value), logLevel, bypassLan, rules);
-            case "log_level" -> {
-                if (!LEVELS.contains(value)) {
-                    throw new IllegalArgumentException("log_level must be one of " + String.join(", ", LEVELS));
-                }
-                yield new Settings(port, allowLan, remoteDns, directDns, testUrl, value, bypassLan, rules);
-            }
-            default -> throw new IllegalArgumentException("unknown setting \"" + name + "\"");
-        };
+        Map<String, String> all = values();
+        if (all.replace(name, value) == null) {
+            throw new IllegalArgumentException("unknown setting \"" + name + "\"");
+        }
+        return new Settings(port(all.get("port")), yes(all.get("allow_lan")), address(all.get("remote_dns")),
+                all.get("direct_dns").equals("system") ? "system" : address(all.get("direct_dns")), web(all.get("test_url")),
+                level(all.get("log_level")), yes(all.get("bypass_lan")), yes(all.get("ipv6")), yes(all.get("at_boot")),
+                yes(all.get("auto_update")), yes(all.get("check_updates")), rules);
+    }
+
+    private static String level(String value) {
+        if (!LEVELS.contains(value)) {
+            throw new IllegalArgumentException("log_level must be one of " + String.join(", ", LEVELS));
+        }
+        return value;
     }
 
     private static int port(String value) {

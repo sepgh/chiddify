@@ -26,31 +26,38 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-/** The core as a systemd user unit. It belongs to systemd, so it goes on when chiddify ends. */
+/**
+ * The core as a systemd unit: the user's own one, or the {@link SystemService}. It belongs to systemd, so it goes on when
+ * chiddify ends.
+ */
 public final class CoreService {
     private static final Duration START = Duration.ofSeconds(20);
 
     private final Path binary;
     private final Paths paths;
     private final String unit;
+    private final boolean system;
 
-    public CoreService(Path binary, Paths paths, String unit) {
+    /** @param system use the system service and not the unit with this name */
+    public CoreService(Path binary, Paths paths, String unit, boolean system) {
         this.binary = binary;
         this.paths = paths;
-        this.unit = unit + ".service";
+        this.unit = system ? SystemService.UNIT : unit + ".service";
+        this.system = system;
     }
 
     /**
      * @param since when it started, in seconds since 1970
      * @param names the servers it has, by id. The saved ones may be newer.
      */
-    public record Running(Endpoint endpoint, long since, long pid, int proxyPort, Map<String, String> names) {
+    public record Running(Endpoint endpoint, long since, long pid, int proxyPort, boolean tun,
+            Map<String, String> names) {
         public InetSocketAddress proxy() {
             return new InetSocketAddress(InetAddress.getLoopbackAddress(), proxyPort);
         }
     }
 
-    private record Finished(int exitCode, String output) {}
+    record Finished(int exitCode, String output) {}
 
     /** Starting and stopping, one chiddify at a time. Not to be nested. */
     public <T> T exclusively(Supplier<T> action) {
@@ -123,27 +130,32 @@ public final class CoreService {
                 saved.forEach((id, name) -> names.put(id, String.valueOf(name)));
             }
             return Optional.of(new Running(endpoint, since, pid, (int) Json.number(api, "proxy_port", 0),
-                    names));
+                    Json.bool(api, "tun", false), names));
         } catch (IOException | JsonException e) {
             throw new Failure("the core is running, but its connection details are lost; try: chiddify restart");
         }
     }
 
-    public Running start(State state, Settings settings) {
+    public boolean system() {
+        return system;
+    }
+
+    /** @param tun take the traffic of every program, which only the system service can */
+    public Running start(State state, Settings settings, boolean tun) {
         Endpoint endpoint = Endpoint.create();
-        String config = Json.write(CoreConfig.build(state, settings, endpoint, paths.core().resolve("cache.db")));
+        String config = Json.write(CoreConfig.build(state, settings, endpoint, paths.core().resolve("cache.db"), tun));
         requireFree(settings);
         Map<String, Object> names = Json.object();
         state.active().forEach(s -> names.put(s.id(), s.name()));
         try {
             SafeFiles.write(configFile(), config);
             SafeFiles.write(apiFile(), Json.write(Json.object("port", (long) endpoint.port(), "secret", endpoint.secret(),
-                    "proxy_port", (long) settings.port(), "names", names)));
+                    "proxy_port", (long) settings.port(), "tun", tun, "names", names)));
         } catch (IOException e) {
             throw new Failure("cannot write to " + paths.core() + ": " + e.getMessage());
         }
         systemctl("reset-failed", unit);
-        Finished started = run("systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit,
+        Finished started = system ? systemctl("start", unit) : run("systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit,
                 "--description=chiddify connection", "-p", "Restart=on-failure", "-p", "RestartSec=3", "-p", "UMask=0077",
                 "-p", "NoNewPrivileges=yes", "-p", "WorkingDirectory=" + paths.core(), "--",
                 binary.toString(), "srun", "-c", configFile().toString());
@@ -189,8 +201,11 @@ public final class CoreService {
 
     /** The command that shows the core's log. */
     public List<String> logCommand(boolean follow, int lines) {
-        List<String> command = new ArrayList<>(List.of("journalctl", "--user", "--unit=" + unit, "--output=cat",
-                "--no-pager", "--lines=" + lines));
+        List<String> command = new ArrayList<>(List.of("journalctl", "--unit=" + unit, "--output=cat", "--no-pager",
+                "--lines=" + lines));
+        if (!system) {
+            command.add("--user");
+        }
         if (follow) {
             command.add("--follow");
         }
@@ -228,8 +243,32 @@ public final class CoreService {
         }
     }
 
-    private static Finished systemctl(String... arguments) {
-        List<String> command = new ArrayList<>(List.of("systemctl", "--user"));
+    /** Turns TUN off after a while, also when this program or its terminal is gone by then. */
+    public void startUndo() {
+        stopUndo();
+        Finished started = systemctl("start", SystemService.UNDO);
+        if (started.exitCode() != 0) {
+            throw new Failure("systemd could not start the timer that turns TUN off again: " + Text.name(started.output()));
+        }
+    }
+
+    /** @return whether it was still waiting */
+    public boolean stopUndo() {
+        boolean waiting = systemctl("is-active", SystemService.UNDO).exitCode() == 0;
+        Finished stopped = systemctl("stop", SystemService.UNDO);
+        if (stopped.exitCode() != 0) {
+            throw new Failure("systemd could not stop the timer that turns TUN off: " + Text.name(stopped.output()));
+        }
+        return waiting;
+    }
+
+    private Finished systemctl(String... arguments) {
+        return systemctl(system, arguments);
+    }
+
+    static Finished systemctl(boolean system, String... arguments) {
+        // Nobody answers a question for a password here.
+        List<String> command = new ArrayList<>(List.of("systemctl", system ? "--no-ask-password" : "--user"));
         command.addAll(List.of(arguments));
         return run(command.toArray(String[]::new));
     }

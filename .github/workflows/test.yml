@@ -81,14 +81,18 @@ jobs:
       - name: Update, refuse bad updates, and return
         run: tests/e2e/update.sh build/*.deb
 
-  fedora:
+  system:
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        version: [44, 45]
+        include:
+          - {system: fedora, version: 44, tests: ""}
+          - {system: fedora, version: 45, tests: ""}
+          # The other tests of the Debian package run in the job above.
+          - {system: debian, version: 13, tests: service}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,5 +102,7 @@ jobs:
           name: package
           path: build
       - run: tests/e2e/fetch-xray.sh "$RUNNER_TEMP/xray"
-      - name: Install, use, update and remove the package in Fedora
-        run: tests/e2e/fedora.sh ${{ matrix.version }} build/*.rpm "$RUNNER_TEMP/xray/xray"
+      - name: Install, use, update and remove the package, and test TUN
+        run: |
+          package=$(ls build/*.${{ matrix.system == 'fedora' && 'rpm' || 'deb' }})
+          tests/e2e/container.sh ${{ matrix.system }} ${{ matrix.version }} "$package" "$RUNNER_TEMP/xray/xray" ${{ matrix.tests }}

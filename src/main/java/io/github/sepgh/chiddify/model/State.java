@@ -8,14 +8,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
-/** Everything chiddify remembers. {@code selected} is a server's id or {@link #AUTO}. */
-public record State(List<Profile> profiles, String selected, String mode) {
+/**
+ * Everything chiddify remembers.
+ *
+ * @param selected a server's id or {@link #AUTO}
+ * @param tun whether connections take the traffic of every program. Only true after somebody confirmed that it works.
+ */
+public record State(List<Profile> profiles, String selected, String mode, boolean tun) {
     public static final String AUTO = "auto";
     public static final List<String> MODES = List.of("rule", "global", "direct");
     private static final long FORMAT = 1;
 
     public static State empty() {
-        return new State(List.of(), AUTO, "rule");
+        return new State(List.of(), AUTO, "rule", false);
     }
 
     /** The servers the core gets: those of every enabled profile. */
@@ -33,15 +38,15 @@ public record State(List<Profile> profiles, String selected, String mode) {
         for (int i = 0; i < changed.size(); i++) {
             if (changed.get(i).id().equals(profile.id())) {
                 changed.set(i, profile);
-                return new State(List.copyOf(changed), selected, mode).repaired();
+                return new State(List.copyOf(changed), selected, mode, tun).repaired();
             }
         }
         changed.add(profile);
-        return new State(List.copyOf(changed), selected, mode).repaired();
+        return new State(List.copyOf(changed), selected, mode, tun).repaired();
     }
 
     public State withoutProfile(String id) {
-        return new State(profiles.stream().filter(p -> !p.id().equals(id)).toList(), selected, mode).repaired();
+        return new State(profiles.stream().filter(p -> !p.id().equals(id)).toList(), selected, mode, tun).repaired();
     }
 
     /** Moves a profile up (-1) or down (1) in the list, when there is room. */
@@ -56,30 +61,34 @@ public record State(List<Profile> profiles, String selected, String mode) {
             return this;
         }
         changed.add(to, changed.remove(from));
-        return new State(List.copyOf(changed), selected, mode);
+        return new State(List.copyOf(changed), selected, mode, tun);
     }
 
     public State withServer(String id, UnaryOperator<Server> change) {
         return new State(profiles.stream().map(p -> p.servers().stream().noneMatch(s -> s.id().equals(id)) ? p
                 : p.withServers(p.servers().stream().map(s -> s.id().equals(id) ? change.apply(s) : s).toList())).toList(),
-                selected, mode);
+                selected, mode, tun);
     }
 
     public State withSelected(String id) {
-        return new State(profiles, id, mode).repaired();
+        return new State(profiles, id, mode, tun).repaired();
     }
 
     public State withMode(String value) {
-        return new State(profiles, selected, value);
+        return new State(profiles, selected, value, tun);
+    }
+
+    public State withTun(boolean value) {
+        return new State(profiles, selected, mode, value);
     }
 
     /** A selection that no longer exists becomes auto. */
     private State repaired() {
-        return selected.equals(AUTO) || server(selected).isPresent() ? this : new State(profiles, AUTO, mode);
+        return selected.equals(AUTO) || server(selected).isPresent() ? this : new State(profiles, AUTO, mode, tun);
     }
 
     public Map<String, Object> toJson() {
-        return Json.object("format", FORMAT, "selected", selected, "mode", mode, "profiles",
+        return Json.object("format", FORMAT, "selected", selected, "mode", mode, "tun", tun, "profiles",
                 profiles.stream().map(Profile::toJson).toList());
     }
 
@@ -90,6 +99,7 @@ public record State(List<Profile> profiles, String selected, String mode) {
         }
         String mode = Json.string(json, "mode", "rule");
         return new State(Json.maps(json, "profiles").stream().map(Profile::fromJson).toList(),
-                Json.string(json, "selected", AUTO), MODES.contains(mode) ? mode : "rule").repaired();
+                Json.string(json, "selected", AUTO), MODES.contains(mode) ? mode : "rule",
+                Json.bool(json, "tun", false)).repaired();
     }
 }

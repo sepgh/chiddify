@@ -12,6 +12,8 @@
 | `list`, `list --profile NAME` | your servers; `*` marks the chosen one |
 | `test`, `test NAME`, `test --all` | measure servers, fastest first |
 | `sub list`, `update`, `remove`, `enable`, `disable` | manage profiles |
+| `tun on`, `tun off` | send the traffic of every program through chiddify; see [TUN](tun.md) |
+| `service install`, `uninstall`, `status` | connect as a system service, also at boot; see [TUN](tun.md#the-system-service) |
 | `env` | proxy variables for the shell |
 | `logs`, `logs -f` | the core's log; `-f` follows it |
 | `doctor` | look for problems |
@@ -36,7 +38,8 @@ without it.
   use `chiddify down` first.
 - The version before is kept in `/var/lib/chiddify`, so going back needs no network. The first
   update downloads two packages for that reason.
-- Nothing looks for updates by itself yet.
+- Once a day, chiddify looks for a new version in the background, and `chiddify status` and the Home screen
+  tell you about it. It never installs one by itself. `check_updates = no` turns the look off.
 
 `--yes` installs without a question, for scripts.
 
@@ -66,6 +69,14 @@ Run `chiddify restart` after a change.
     allow_lan = no
     # Reach private networks, such as your router, without the server
     bypass_lan = yes
+    # Tell programs about IPv6 addresses in TUN mode, for servers that have IPv6
+    ipv6 = no
+    # Connect when the computer starts. This needs the system service.
+    at_boot = no
+    # Update subscriptions in the background
+    auto_update = yes
+    # Look for new versions of chiddify once a day
+    check_updates = yes
     # Name server for traffic that goes through the server
     remote_dns = 1.1.1.1
     # Name server for everything else: an address, or "system"

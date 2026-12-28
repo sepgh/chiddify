@@ -9,6 +9,7 @@ import dev.tamboui.layout.Rect;
 import io.github.sepgh.chiddify.RealCore;
 import io.github.sepgh.chiddify.app.Actions;
 import io.github.sepgh.chiddify.core.CoreApi;
+import io.github.sepgh.chiddify.core.CoreService;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rejected;
@@ -33,6 +34,9 @@ class AppTest {
     StateStore store;
     App app;
     List<String> copied = new ArrayList<>();
+    List<Runnable> later = new ArrayList<>();
+    /** Null for the real ones. */
+    Actions actions;
 
     @BeforeEach
     void setUp() {
@@ -52,11 +56,16 @@ class AppTest {
             }
 
             @Override
+            public void after(long milliseconds, Runnable change) {
+                later.add(change);
+            }
+
+            @Override
             public void post(Runnable change) {
                 change.run();
             }
         };
-        app = new App(new Actions(env), Look.of(true), jobs, () -> { }, String::valueOf, copied::add);
+        app = new App(actions == null ? new Actions(env) : actions, Look.of(true), jobs, () -> { }, String::valueOf, copied::add);
         app.connection(java.util.Optional.empty());
     }
 
@@ -487,5 +496,87 @@ class AppTest {
         assertFalse(app.ended(), "q is text in a box that asks for a link");
         keys("Ctrl+c");
         assertTrue(app.ended());
+    }
+
+    /** TUN stays only when somebody says so in time. */
+    @Test
+    void tunNeedsAnAnswer() {
+        List<String> done = new ArrayList<>();
+        actions = new Actions(env) {
+            @Override
+            public CoreService service(boolean toStart) {
+                return new CoreService(null, paths(), "none", true);
+            }
+
+            @Override
+            public CoreService.Running tryTun() {
+                done.add("try");
+                return new CoreService.Running(null, 0, 1, 2080, true, Map.of());
+            }
+
+            @Override
+            public void keepTun() {
+                done.add("keep");
+            }
+
+            @Override
+            public boolean tunOff() {
+                done.add("off");
+                return true;
+            }
+        };
+        open();
+        demo();
+        keys("T");
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("Does your network still work") && screen.contains("TUN   rule"), screen);
+        keys("x", "Enter", "y");
+        later.removeFirst().run();
+        assertEquals(List.of("try", "keep"), done);
+        keys("T");
+        assertEquals(List.of("try", "keep", "off"), done);
+        app.connection(java.util.Optional.empty());
+        keys("T");
+        later.removeFirst().run();
+        assertEquals(List.of("try", "keep", "off", "try", "off"), done);
+        assertFalse(draw(80, 24).contains("Does your network"));
+    }
+
+    @Test
+    void tunWithoutItsServiceOffersToInstallIt() {
+        demo();
+        keys("T");
+        assertTrue(draw(80, 24).contains("needs a system service"));
+        keys("y");
+        assertEquals(new App.Aside.Command(List.of("service", "install")), app.takeAside().orElseThrow());
+        // The installation did not work, so TUN does not start.
+        app.back();
+        assertFalse(draw(80, 24).contains("Does your network"));
+    }
+
+    @Test
+    void newsOfANewVersion() throws Exception {
+        demo();
+        Actions real = new Actions(env);
+        real.lookForNews(() -> java.util.Optional.of("99.0.0"));
+        real.lookForNews(() -> {
+            throw new AssertionError("only once a day");
+        });
+        app.reload();
+        assertTrue(draw(100, 30).contains("chiddify 99.0.0 is out"));
+        java.nio.file.Files.writeString(real.paths().newsFile(), "{\"checked\":0,\"version\":\"0.0.1\"}");
+        assertEquals(java.util.Optional.empty(), real.news());
+    }
+
+    @Test
+    void subscriptionsAreDueByTheProvidersInterval() {
+        long now = Instant.now().getEpochSecond();
+        List<Profile> due = new ArrayList<>();
+        for (long[] c : new long[][] {{12, 11, 0}, {12, 13, 0}, {0, 23, 0}, {0, 25, 0}, {12, 0, 1}, {12, 2, 1}}) {
+            due.add(new Profile("p" + due.size(), "n" + due.size(), "https://example.test/", null, c[0], true, List.of(),
+                    List.of(), null, null, null, now, now - c[1] * 3600 - 5, c[2] == 0 ? null : "no answer"));
+        }
+        assertEquals(List.of("p1", "p3", "p5"),
+                Actions.subscriptions(new State(due, State.AUTO, "rule", false), true).stream().map(Profile::id).toList());
     }
 }
