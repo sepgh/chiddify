@@ -74,7 +74,18 @@ check "the proxy still works" "exit=A" "$(proxied)"
 check "status" '"tun": true' "$(chiddify status --json)"
 chiddify use B-ws >/dev/null
 check "another server" "exit=B" "$(direct)"
-check "names" "20" "$(curl --noproxy '*' --silent --max-time 15 --output /dev/null --write-out '%{http_code}' https://www.debian.org/)"
+# A site on the internet can fail for reasons of its own. Every failed try says why, so that a fault here is not hidden.
+site=""
+for try in 1 2 3; do
+	site=$(curl --noproxy '*' --silent --max-time 15 --output /dev/null \
+		--write-out '%{http_code} name %{time_namelookup} connect %{time_connect} tls %{time_appconnect} total %{time_total} %{errormsg}' \
+		https://www.debian.org/)
+	[[ $site != 20* ]] || break
+	echo "      names, try $try: $site"
+	chiddify logs | tail -n 12 | cut -c1-220 | sed 's/^/      /'
+	sleep 2
+done
+check "names" "20" "${site:0:3}"
 check "no IPv6 addresses" "none" "$(python3 -c '
 import socket
 try: print(socket.getaddrinfo("www.debian.org", 443, socket.AF_INET6))
