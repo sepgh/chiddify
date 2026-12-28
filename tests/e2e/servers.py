@@ -11,7 +11,8 @@ Servers A and B are Xray, each with four kinds of VLESS: REALITY, REALITY with X
 Server C is hiddify-core with other protocols, most of them with a TLS certificate of its own. When the
 client is on this machine (LISTEN is given), C also has a server that listens on IPv6.
 Each answers http://check.test/ with its own name, which shows which one carried a request, and sends UDP
-packets for check.test back with its name in front. Runs until it is stopped.
+packets for check.test back with its name in front. A and B also answer for one advertising name, to test
+lists of names. Runs until it is stopped.
 """
 import base64
 import http.server
@@ -61,7 +62,7 @@ def server(name, port, page):
                      inbound(port + 3, "kcp", finalmask={"udp": [{"type": "mkcp-legacy"}]})],
         "outbounds": [{"protocol": "freedom", "tag": "direct", "settings": allow},
                       {"protocol": "freedom", "tag": "page", "settings": {"redirect": f"127.0.0.1:{page}", **allow}}],
-        "routing": {"rules": [{"type": "field", "domain": ["full:check.test"], "outboundTag": "page"},
+        "routing": {"rules": [{"type": "field", "domain": ["full:check.test", "full:pagead2.googlesyndication.com"], "outboundTag": "page"},
                               {"type": "field", "ip": [PAGE], "outboundTag": "page"}]}}
     path = DIRECTORY / f"{name}.json"
     path.write_text(json.dumps(config))

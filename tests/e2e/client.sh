@@ -84,13 +84,23 @@ echo "      core memory: $(awk '/^VmRSS/ {print $2}' "/proc/$pid/status") kB, ch
 ((pid > 1)) && kill -9 "$pid"
 sleep 5
 check "the core comes back after a crash" "exit=B" "$(page)"
+# The test server answers for this name, so that only the rule can stop it. A timeout (28) is not a block.
+ads() {
+	curl --silent --max-time 5 --proxy socks5h://127.0.0.1:$port http://pagead2.googlesyndication.com/
+	local code=$?
+	((code == 0)) || echo "curl: $code"
+}
+check "an advertising name without a rule" "exit=B" "$(ads)"
 echo "block ads" >"$work/config/chiddify/rules.conf"
 check "a ready-made list" "Loaded 1 rule list" "$("$chiddify" restart)"
 sleep 1
 site() { curl --silent --max-time 15 --output /dev/null --write-out '%{http_code}' --proxy socks5h://127.0.0.1:$port "$1"; }
-check "it blocks" "000" "$(site https://doubleclick.net/)"
+blocked=$(ads)
+check "it blocks" "yes" "$([[ $blocked == "curl: "* && $blocked != "curl: 28" ]] && echo yes || echo "$blocked")"
 check "and nothing else" "200" "$(site https://www.debian.org/)"
 rm "$work/config/chiddify/rules.conf"
+"$chiddify" restart >/dev/null
+check "without the rule again" "exit=B" "$(ads)"
 for fragment in records packets; do
 	echo -e "port = $port\nfragment = $fragment" >"$work/config/chiddify/settings.conf"
 	"$chiddify" restart >/dev/null
