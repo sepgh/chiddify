@@ -7,9 +7,10 @@ checksummed GraalVM, and takes a few minutes the first time.
     cd chiddify
     scripts/fetch-core.sh        downloads the pinned hiddify-core into .core/
     scripts/build.sh             writes build/chiddify
-    scripts/package.sh           writes build/chiddify_VERSION_amd64.deb
+    scripts/package.sh           writes build/chiddify_VERSION_amd64.deb and build/chiddify-VERSION-1.x86_64.rpm
 
-Install the package with `sudo apt install ./build/chiddify_*_amd64.deb`. To use the program
+Install the package with `sudo apt install ./build/chiddify_*_amd64.deb` or
+`sudo dnf install ./build/chiddify-*.x86_64.rpm`. To use the program
 without installing it, tell it where the core is, and put it on your path:
 
     export CHIDDIFY_CORE="$PWD/.core/hiddify-core"
@@ -35,15 +36,19 @@ It changes the system, so run it in a VM such as the
 [cui-linux test VM](https://github.com/sepgh/cui-linux/blob/main/docs/testing.md). There, the
 servers can stay on the first computer, started with `10.0.2.2` and without a last argument:
 
-    ./package.sh chiddify_0.2.0_amd64.deb - 10.0.2.2
+    ./package.sh chiddify_0.2.1_amd64.deb - 10.0.2.2
 
 `tests/e2e/update.sh` installs a copy of the package that trusts a key made for the test, updates it
 from a releases page on the same computer, offers it changed files, and returns to the first
 version. It changes the system too, and needs only the package:
 
-    tests/e2e/update.sh build/chiddify_0.2.0_amd64.deb
+    tests/e2e/update.sh build/chiddify_0.2.1_amd64.deb
 
 `tests/e2e/terminal.py build/chiddify` runs the interface in a pseudo-terminal. It checks the start time,
 memory and idle CPU, and that the terminal is as before after every way to end. It changes nothing.
+
+`tests/e2e/fedora.sh` runs these three tests in a Fedora container with systemd. Your own system stays as it is:
+
+    tests/e2e/fedora.sh 45 build/chiddify-0.2.1-1.x86_64.rpm /tmp/xray/xray
 
 GitHub runs all of this for every pull request, except for the VM.

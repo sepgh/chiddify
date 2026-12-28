@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test "chiddify update" for real: update, refuse bad updates, and return to the version before.
-# usage: update.sh DEB
+# usage: update.sh PACKAGE
 # Changes this system with sudo, so run it in a VM or on a CI runner, where chiddify is not installed.
 #
 # The owner's key cannot sign test releases. So this makes two copies of the package that differ from it only in
@@ -8,13 +8,11 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-deb=$(realpath "$1")
+given=$(realpath "$1")
 describe=$here/describe.sh
 [[ -x $describe ]] || describe=$here/../../scripts/describe.sh
-if [[ $(dpkg-query --show --showformat='${db:Status-Status}' chiddify 2>/dev/null) == installed ]]; then
-	echo "chiddify is already installed here; remove it first" >&2
-	exit 1
-fi
+# shellcheck source=tests/e2e/system.sh
+source "$here/system.sh"
 work=$(mktemp -d -p /var/tmp)
 export XDG_CONFIG_HOME=$work/config XDG_STATE_HOME=$work/state XDG_CACHE_HOME=$work/cache CHIDDIFY_UNIT=chiddify-update
 unset CHIDDIFY_CORE
@@ -22,7 +20,7 @@ server=
 # shellcheck disable=SC2317,SC2329 # used by trap
 cleanup() {
 	chiddify down >/dev/null 2>&1 || true
-	sudo dpkg --purge --force-remove-reinstreq chiddify-test-broken >/dev/null 2>&1 || true
+	[[ $kind == rpm ]] || sudo dpkg --purge --force-remove-reinstreq chiddify-test-broken >/dev/null 2>&1 || true
 	[[ -z $server ]] || kill "$server" 2>/dev/null || true
 	rm -rf "$work"
 }
@@ -41,10 +39,9 @@ refused() {
 	[[ $(installed) == "$old" ]] || fail "$name: $(installed) is installed"
 	echo "ok    $name"
 }
-installed() { dpkg-query --show --showformat='${Version}' chiddify; }
 
 port=19099
-old=$(dpkg-deb --field "$deb" Version)
+old=$(package_version "$given")
 new=${old//[0-9]/9}
 openssl genpkey -algorithm ed25519 -out "$work/key.pem"
 public=$(openssl pkey -in "$work/key.pem" -pubout -outform DER | base64 --wrap=0)
@@ -53,7 +50,12 @@ public=$(openssl pkey -in "$work/key.pem" -pubout -outform DER | base64 --wrap=0
 release() {
 	local version=$1 place=$work/site/r/download/v$1 root=$work/root
 	mkdir -p "$place"
-	dpkg-deb --raw-extract "$deb" "$root"
+	if [[ $kind == deb ]]; then
+		dpkg-deb --raw-extract "$given" "$root"
+	else
+		mkdir "$root"
+		(cd "$root" && rpm2cpio "$given" | cpio --extract --make-directories --preserve-modification-time --quiet)
+	fi
 	python3 -I - "$root/usr/bin/chiddify" "$old" "$version" "$public" "http://127.0.0.1:$port/r" <<'PY'
 import re, sys
 path, old, version, public, url = sys.argv[1:]
@@ -69,9 +71,17 @@ new = new.replace(before, url[:-2].encode() + b"/" * (len(before) - len(url) + 1
 assert len(new) == len(text) and new != text
 open(path, "wb").write(data[:start] + new + data[end:])
 PY
-	sed -i "s/^Version: .*/Version: $version/" "$root/DEBIAN/control"
-	dpkg-deb --root-owner-group -Zgzip -z1 --build "$root" "$place/chiddify_${version}_amd64.deb" >/dev/null
+	if [[ $kind == deb ]]; then
+		sed -i "s/^Version: .*/Version: $version/" "$root/DEBIAN/control"
+		dpkg-deb --root-owner-group -Zgzip -z1 --build "$root" "$place/$(package_name "$version")" >/dev/null
+	else
+		"$here/../../scripts/rpm.sh" "$root" "$version" 6.2.1 "$place/$(package_name "$version")" 1
+	fi
 	rm -rf "$root"
+	# A release has a package of the other kind too, which must not matter here.
+	for other in "chiddify_${version}_amd64.deb" "chiddify-$version-1.x86_64.rpm"; do
+		[[ -e $place/$other ]] || echo "for another system" >"$place/$other"
+	done
 	printf -- '- Notes of %s\n' "$version" >"$work/notes"
 	"$describe" "$place" "$version" 6.2.1 "$work/notes" "$work/key.pem"
 }
@@ -93,22 +103,22 @@ PY
 server=$!
 
 echo "== $old is installed, and $new comes out"
-sudo apt-get install --yes --quiet "$work/site/r/download/v$old/chiddify_${old}_amd64.deb" >/dev/null
+install_package "$work/site/r/download/v$old/$(package_name "$old")"
 [[ $(chiddify update) == "chiddify $old is the newest version." ]] || fail "newest"
 cp "$work/site/r/download/v$new/"release.json* "$latest/"
 [[ $(chiddify update --check --json | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r["update"], r["newest"])') == "True $new" ]] || fail "check"
 echo "ok    check"
 
-package=$work/site/r/download/v$new/chiddify_${new}_amd64.deb
+package=$work/site/r/download/v$new/$(package_name "$new")
 refused "no question without a terminal" 1 "add --yes" chiddify update
 cp "$latest/release.json" "$work/good.json"
 sed -i 's/Notes/Other/' "$latest/release.json"
 refused "a changed description" 1 "not signed by chiddify's owner" chiddify update --yes
 cp "$work/good.json" "$latest/release.json"
-cp "$package" "$work/good.deb"
+cp "$package" "$work/good.package"
 printf x | dd of="$package" bs=1 seek=5000000 conv=notrunc status=none
 refused "a changed package" 1 "not the one that was signed" chiddify update --yes
-cp "$work/good.deb" "$package"
+cp "$work/good.package" "$package"
 
 mkdir "$work/bin"
 printf '#!/bin/sh\nexit 1\n' >"$work/bin/sudo"
@@ -118,32 +128,36 @@ refused "sudo says no" 4 "sudo did not allow it" env PATH="$work/bin:$PATH" chid
 # What the root part gets may have been changed after the first check.
 mkdir "$work/swapped"
 cp "$work/cache/chiddify/update/"* "$work/swapped/"
-printf x | dd of="$work/swapped/chiddify_${new}_amd64.deb" bs=1 seek=5000000 conv=notrunc status=none
+printf x | dd of="$work/swapped/$(package_name "$new")" bs=1 seek=5000000 conv=notrunc status=none
 refused "a package swapped before the root part" 5 "not the one that was signed" \
 	sudo /usr/bin/chiddify update-as-root install "$work/swapped" "$new"
 refused "the root part without root" 2 "this is a part of" chiddify update-as-root install "$work/swapped" "$new"
 refused "nothing to return to" 1 "no earlier version" chiddify update --rollback --yes
 
-# apt reports a failure at every installation while some other package is broken.
-mkdir -p "$work/broken/DEBIAN"
-printf 'Package: chiddify-test-broken\nVersion: 1\nArchitecture: all\nMaintainer: test <test@example.com>\nDescription: broken\n' \
-	>"$work/broken/DEBIAN/control"
-printf '#!/bin/sh\nexit 1\n' >"$work/broken/DEBIAN/postinst"
-chmod 755 "$work/broken/DEBIAN" "$work/broken/DEBIAN/postinst"
-dpkg-deb --root-owner-group --build "$work/broken" "$work/broken.deb" >/dev/null
-sudo dpkg --install "$work/broken.deb" >/dev/null 2>&1 || true
+if [[ $kind == deb ]]; then
+	# apt reports a failure at every installation while some other package is broken.
+	mkdir -p "$work/broken/DEBIAN"
+	printf 'Package: chiddify-test-broken\nVersion: 1\nArchitecture: all\nMaintainer: test <test@example.com>\nDescription: broken\n' \
+		>"$work/broken/DEBIAN/control"
+	printf '#!/bin/sh\nexit 1\n' >"$work/broken/DEBIAN/postinst"
+	chmod 755 "$work/broken/DEBIAN" "$work/broken/DEBIAN/postinst"
+	dpkg-deb --root-owner-group --build "$work/broken" "$work/broken.deb" >/dev/null
+	sudo dpkg --install "$work/broken.deb" >/dev/null 2>&1 || true
+fi
 
 echo "== update through the connection, answer the question, and press Ctrl-C while it installs"
 chiddify add 'vless://11111111-2222-3333-4444-555555555555@127.0.0.2:9?security=none&type=tcp#none' >/dev/null
 chiddify mode direct >/dev/null
 chiddify up >/dev/null
 core=$(systemctl --user show "$CHIDDIFY_UNIT" -p MainPID --value)
-python3 -I - "$work/output" <<'PY' || { cat "$work/output"; fail "update"; }
+installing="Unpacking chiddify"
+[[ $kind == deb ]] || installing="Preparing packages"
+python3 -I - "$work/output" "$installing" <<'PY' || { cat "$work/output"; fail "update"; }
 import os, pty, sys
 child, terminal = pty.fork()
 if child == 0:
     os.execvp("chiddify", ["chiddify", "update"])
-seen, waiting = b"", [(b"[y/N]", b"y\n"), (b"Unpacking chiddify", b"\x03")]
+seen, waiting = b"", [(b"[y/N]", b"y\n"), (sys.argv[2].encode(), b"\x03")]
 while True:
     try:
         part = os.read(terminal, 4096)
@@ -158,9 +172,8 @@ open(sys.argv[1], "wb").write(seen)
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) or len(waiting))
 PY
 grep -q "Notes of $new" "$work/output" || fail "the notes are missing"
-grep -q "a problem with another package" "$work/output" || fail "the broken package is not mentioned"
+[[ $kind == rpm ]] || grep -q "a problem with another package" "$work/output" || fail "the broken package is not mentioned"
 grep -q "chiddify restart" "$work/output" || fail "the restart is not mentioned"
-[[ $(dpkg-query --show --showformat='${db:Status-Status}' chiddify) == installed ]] || fail "half installed"
 [[ $(installed) == "$new" && $(chiddify --version) == "chiddify $new with"* ]] || fail "$(installed) is installed"
 [[ $(systemctl --user show "$CHIDDIFY_UNIT" -p MainPID --value) == "$core" ]] || fail "the connection was interrupted"
 [[ -z $(ls "$work/cache/chiddify/update") ]] || fail "the download was left behind"
@@ -174,8 +187,8 @@ kill "$server"
 server=
 chiddify update --rollback --yes
 [[ $(installed) == "$old" && $(chiddify --version) == "chiddify $old with"* ]] || fail "$(installed) is installed"
-sudo dpkg --purge chiddify-test-broken >/dev/null
+[[ $kind == rpm ]] || sudo dpkg --purge chiddify-test-broken >/dev/null
 refused "an unreachable site" 1 "cannot reach the site" chiddify update
-sudo apt-get purge --yes --quiet chiddify >/dev/null
+purge_package
 [[ ! -e /var/lib/chiddify && ! -e /usr/bin/chiddify ]] || fail "something is left after purge"
 echo "update test passed"

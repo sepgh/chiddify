@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE=localhost/chiddify-build:1
+IMAGE=localhost/chiddify-build:2
 
 podman image exists "$IMAGE" || podman build --tag "$IMAGE" --file scripts/Containerfile scripts
 mkdir -p build

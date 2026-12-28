@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 version=$1 repo=sepgh/chiddify
 key=${CHIDDIFY_RELEASE_KEY:-$HOME/.config/chiddify-release/update.pem}
-deb=chiddify_${version}_amd64.deb
+packages=("chiddify_${version}_amd64.deb" "chiddify-$version-1.x86_64.rpm")
 [[ -r $key ]] || { echo "the private key is missing: $key" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -26,10 +26,12 @@ previous=$(git tag --list 'v*' --sort=-version:refname --merged "$commit" | grep
 echo "== changes in v$version since ${previous:-the beginning}"
 git --no-pager log --oneline --no-merges "${previous:+$previous..}$commit"
 
-echo "== the package comes from the release workflow, from commit ${commit:0:7} on main"
-gh release download "v$version" --repo "$repo" --dir "$work" --pattern "$deb"
-gh attestation verify "$work/$deb" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
-	--source-ref refs/heads/main --source-digest "$commit" >/dev/null
+echo "== the packages come from the release workflow, from commit ${commit:0:7} on main"
+for package in "${packages[@]}"; do
+	gh release download "v$version" --repo "$repo" --dir "$work" --pattern "$package"
+	gh attestation verify "$work/$package" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
+		--source-ref refs/heads/main --source-digest "$commit" >/dev/null
+done
 
 echo "== sign"
 git show "$commit:src/main/resources/chiddify.properties" >"$work/pins"

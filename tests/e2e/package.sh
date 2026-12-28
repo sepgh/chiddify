@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 # Install the package, run the end-to-end test with it, reinstall it while connected, and remove it.
-# usage: package.sh DEB XRAY [SERVER_HOST]
+# usage: package.sh PACKAGE XRAY [SERVER_HOST]
 # Changes this system with sudo, so run it in a VM or on a CI runner. With SERVER_HOST, servers.py already
 # runs there; otherwise it is started here.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-deb=$(realpath "$1") xray=$2 host=${3:-127.0.0.2}
+package=$(realpath "$1") xray=$2 host=${3:-127.0.0.2}
 export XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}
 
-if [[ $(dpkg-query --show --showformat='${db:Status-Status}' chiddify 2>/dev/null) == installed ]]; then
-	echo "chiddify is already installed here; remove it first" >&2
-	exit 1
-fi
-sudo apt-get install --yes --quiet "$deb" >/dev/null
+# shellcheck source=tests/e2e/system.sh
+source "$here/system.sh"
+install_package "$package"
 [[ $(command -v chiddify) == /usr/bin/chiddify ]]
 chiddify --version
 pin=$(sed -n 's/^core\.program\.sha256=//p' "$here/../../src/main/resources/chiddify.properties" 2>/dev/null || true)
@@ -43,7 +41,7 @@ chiddify add "http://$host:19080/all" >/dev/null 2>&1
 chiddify use A-ws >/dev/null
 chiddify up
 before=$(systemctl --user show "$CHIDDIFY_UNIT" -p MainPID --value)
-sudo apt-get install --yes --quiet --reinstall "$deb" >/dev/null
+reinstall_package "$package"
 [[ $(systemctl --user show "$CHIDDIFY_UNIT" -p MainPID --value) == "$before" ]]
 [[ $(curl --silent --max-time 10 --proxy http://127.0.0.1:2080 http://check.test/) == exit=A ]]
 chiddify restart
@@ -51,7 +49,7 @@ chiddify restart
 chiddify down
 
 echo "== remove"
-sudo apt-get remove --yes --quiet chiddify >/dev/null
+remove_package
 [[ ! -e /usr/bin/chiddify && ! -e /usr/lib/chiddify ]]
 [[ -s $XDG_STATE_HOME/chiddify/state.json ]]
 echo "package test passed"

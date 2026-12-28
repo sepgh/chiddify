@@ -19,12 +19,13 @@ TUN mode is not there yet.
 
 ## Install
 
-On Debian 13 (64-bit Intel or AMD), download the package from the
-[releases page](https://github.com/sepgh/chiddify/releases) and install it:
+chiddify runs on Debian 13 and on Fedora 44 and 45, on 64-bit Intel or AMD computers. Download the
+package for your system from the [releases page](https://github.com/sepgh/chiddify/releases) and install it:
 
-    sudo apt install ./chiddify_*_amd64.deb
+    sudo apt install ./chiddify_*_amd64.deb        # Debian
+    sudo dnf install ./chiddify-*.x86_64.rpm       # Fedora
 
-If there is no release yet, [build it yourself](docs/building.md). Then:
+You can also [build it yourself](docs/building.md). Then:
 
     chiddify
 

@@ -74,17 +74,22 @@ public final class TestReleases implements AutoCloseable {
     static Map<String, Object> fields(String version) {
         byte[] content = content(version);
         try {
+            String sum = Checksum.copy(new ByteArrayInputStream(content), OutputStream.nullOutputStream(), content.length);
             return Json.object("format", 1L, "name", "chiddify", "version", version, "date", "2027-01-02", "core", "6.2.1",
-                    "size", (long) content.length, "sha256", Checksum.copy(new ByteArrayInputStream(content),
-                            OutputStream.nullOutputStream(), content.length), "notes", "- One\n- Two \u001b[31mred");
+                    "size", (long) content.length, "sha256", sum, "rpm",
+                    Json.object("size", (long) content.length, "sha256", sum), "notes", "- One\n- Two \u001b[31mred");
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
     }
 
     Release release(String version) {
+        return release(version, PackageKind.here());
+    }
+
+    Release release(String version, PackageKind kind) {
         byte[] json = Json.write(fields(version)).getBytes(StandardCharsets.UTF_8);
-        return Release.verified(json, sign(pair, json), keys);
+        return Release.verified(json, sign(pair, json), keys, kind);
     }
 
     /** Publishes a version, which also becomes the newest one. */
@@ -93,7 +98,9 @@ public final class TestReleases implements AutoCloseable {
         for (String place : List.of("/latest/download/", "/download/v" + version + "/")) {
             files.put(place + Release.JSON, release.json());
             files.put(place + Release.SIGNATURE, release.signature());
-            files.put(place + release.packageName(), content(version));
+            for (PackageKind kind : PackageKind.values()) {
+                files.put(place + kind.file(version), content(version));
+            }
         }
         return release;
     }

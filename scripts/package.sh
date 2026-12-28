@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Build build/chiddify_VERSION_amd64.deb from build/chiddify and .core/. Needs podman.
-# Run scripts/build.sh first. The package always holds the pinned core, which is checked here.
+# Build build/chiddify_VERSION_amd64.deb and build/chiddify-VERSION-1.x86_64.rpm from build/chiddify and .core/. Needs podman.
+# Run scripts/build.sh first. The packages always hold the pinned core, which is checked here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version=$(scripts/version.sh)
 core=$(sed -n "s/^core\.version=//p" src/main/resources/chiddify.properties)
 deb=chiddify_${version}_amd64.deb
+rpm=chiddify-$version-1.x86_64.rpm
 root=build/package
 [[ -x build/chiddify ]] || { echo "build/chiddify is missing; run scripts/build.sh" >&2; exit 1; }
 
@@ -25,15 +26,21 @@ sed "s/@CORE@/$core/g" packaging/copyright >"$root/usr/share/doc/chiddify/copyri
 for page in first-connection links-and-subscriptions commands; do
 	install -m 644 "docs/$page.md" "$root/usr/share/doc/chiddify/"
 done
+find "$root" -type d -exec chmod 755 {} +
+chmod 644 "$root/usr/share/doc/chiddify/copyright"
+
+container() {
+	podman run --rm --network=none --security-opt label=disable --volume "$PWD/build:/build" \
+		--volume "$PWD:/src:ro" --env "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" localhost/chiddify-build:2 "$@"
+}
+container /src/scripts/rpm.sh /build/package "$version" "$core" "/build/$rpm"
+
 size=$(du -sk "$root" | cut -f1)
 mkdir "$root/DEBIAN"
 sed "s/@VERSION@/$version/; s/@SIZE@/$size/; s/@CORE@/$core/" packaging/control >"$root/DEBIAN/control"
 install -m 755 packaging/postrm "$root/DEBIAN/postrm"
-find "$root" -type d -exec chmod 755 {} +
-chmod 644 "$root/usr/share/doc/chiddify/copyright" "$root/DEBIAN/control"
-
-podman run --rm --network=none --security-opt label=disable --volume "$PWD/build:/build" \
-	--env "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" localhost/chiddify-build:1 \
-	dpkg-deb --root-owner-group --build /build/package "/build/$deb"
+chmod 755 "$root/DEBIAN"
+chmod 644 "$root/DEBIAN/control"
+container dpkg-deb --root-owner-group --build /build/package "/build/$deb"
 rm -rf "$root"
-echo "build/$deb"
+echo "build/$deb build/$rpm"

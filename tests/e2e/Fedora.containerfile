@@ -1,0 +1,8 @@
+# A Fedora system with a systemd user session, for fedora.sh.
+ARG VERSION
+FROM registry.fedoraproject.org/fedora:${VERSION}
+RUN dnf install --assumeyes --quiet --setopt=install_weak_deps=False systemd systemd-pam dbus-broker sudo curl python3 openssl cpio rpm-build \
+	procps-ng iproute util-linux nano && dnf clean all
+RUN useradd --create-home --uid 1000 tester && echo 'tester ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/tester \
+	&& mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/tester
+CMD ["/sbin/init"]

@@ -93,10 +93,10 @@ class ReleaseSiteTest {
             Map<String, Object> fields = TestReleases.fields("1.2.3");
             fields.put(wrong.getKey(), wrong.getValue());
             byte[] json = Json.write(fields).getBytes(StandardCharsets.UTF_8);
-            message(() -> Release.verified(json, TestReleases.sign(releases.pair, json), releases.keys));
+            message(() -> Release.verified(json, TestReleases.sign(releases.pair, json), releases.keys, PackageKind.DEB));
         }
         byte[] text = "[]".getBytes(StandardCharsets.UTF_8);
-        assertTrue(message(() -> Release.verified(text, TestReleases.sign(releases.pair, text), releases.keys))
+        assertTrue(message(() -> Release.verified(text, TestReleases.sign(releases.pair, text), releases.keys, PackageKind.DEB))
                 .contains("damaged"));
     }
 
@@ -130,7 +130,8 @@ class ReleaseSiteTest {
             exchange.getResponseBody().write(new byte[1000]);
             exchange.getResponseBody().flush();
         });
-        ReleaseSite hasty = new ReleaseSite(releases.url, releases.keys, null, Duration.ofMillis(300));
+        ReleaseSite hasty = new ReleaseSite(releases.url, releases.keys, null, Duration.ofMillis(300),
+                PackageKind.here());
         assertTrue(message(() -> hasty.download(release, work, n -> { })).contains("stopped answering"));
         releases.http.createContext("/r/download/v7.0.0/release.json", exchange -> {
             exchange.sendResponseHeaders(200, 1000);
@@ -177,6 +178,6 @@ class ReleaseSiteTest {
     @Test
     void theBuiltInKeysAreKeys() {
         assertTrue(Version.UPDATE_URL.startsWith("https://github.com/"));
-        assertTrue(message(() -> Release.verified(new byte[1], new byte[64], Version.UPDATE_KEYS)).contains("not signed by"));
+        assertTrue(message(() -> Release.verified(new byte[1], new byte[64], Version.UPDATE_KEYS, PackageKind.DEB)).contains("not signed by"));
     }
 }
