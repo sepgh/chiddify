@@ -328,6 +328,10 @@ final class App {
         noticeUntil = System.currentTimeMillis() + time;
     }
 
+    Overlay overlay() {
+        return overlay;
+    }
+
     void open(Overlay box) {
         overlay = box;
     }
@@ -460,7 +464,9 @@ final class App {
     }
 
     void toggleTun() {
-        if (running != null && running.tun() || state.tun()) {
+        if (busy.containsKey(CONNECTION)) {
+            say("Wait: " + busy.get(CONNECTION).toLowerCase(java.util.Locale.ROOT), look.warning(), NOTICE_TIME);
+        } else if (running != null && running.tun() || state.tun()) {
             work(CONNECTION, "Turning TUN off", () -> {
                 actions.tunOff();
                 return "TUN is off";
@@ -477,7 +483,7 @@ final class App {
                 Running now = actions.tryTun();
                 jobs.post(() -> {
                     connection(Optional.of(now));
-                    Trial trial = new Trial(this);
+                    Trial trial = new Trial(this, overlay, overlay != null || screens.get(screen).typing());
                     open(trial);
                     jobs.after(Trial.SECONDS * 1000L, () -> {
                         if (overlay == trial) {
@@ -500,7 +506,11 @@ final class App {
     }
 
     void endTrial(boolean keep) {
+        Overlay below = overlay instanceof Trial trial ? trial.below() : null;
         close();
+        if (below != null) {
+            open(below);
+        }
         work(CONNECTION, keep ? "Keeping TUN" : "Turning TUN off", () -> {
             if (keep) {
                 actions.keepTun();
@@ -784,8 +794,11 @@ final class App {
             String label = " " + (i + 1) + (full ? " " + screens.get(i).title() : all || i == screen ? " " + screens.get(i).brief() : "") + " ";
             canvas.text(x, 0, width - x - 1, label, i == screen ? look.accent().reversed().bold() : look.secondary());
             canvas.onClick(new Rect(x, 0, label.length(), 1), () -> {
-                close();
-                show(index);
+                // The question about TUN needs an answer.
+                if (!(overlay instanceof Trial)) {
+                    close();
+                    show(index);
+                }
             });
             x += label.length() + 1;
         }

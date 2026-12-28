@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,8 +22,9 @@ import java.util.Map;
 public record SystemService(String user, Paths paths) {
     static final String UNIT = "chiddify.service";
     static final String UNDO = "chiddify-undo.timer";
+    static final String UNDOING = "chiddify-undo.service";
     private static final String BOOT = "chiddify-boot.service";
-    /** How long TUN stays on when nobody confirms it. Longer than the time to answer, so that the answer counts. */
+    /** How long TUN stays on when nobody confirms it. It starts when the core is up, and is longer than the time to answer. */
     public static final int UNDO_SECONDS = 25;
 
     private static final Path UNITS = Path.of("/etc/systemd/system");
@@ -76,8 +78,10 @@ public record SystemService(String user, Paths paths) {
         String who = "User=" + user + "\nEnvironment=XDG_STATE_HOME=" + paths.state().getParent() + " XDG_CONFIG_HOME="
                 + paths.config().getParent() + "\n";
         Map<Path, String> files = new LinkedHashMap<>();
+        // The service counts as installed when this file is there, so it is written last.
+        Map<Path, String> last = new LinkedHashMap<>();
         // SELinux lets a service read a home directory only when it was started by a program from /usr/bin. env is one.
-        files.put(UNITS.resolve(UNIT), mark + """
+        last.put(UNITS.resolve(UNIT), mark + """
                 [Unit]
                 Description=chiddify connection of %s
                 After=network.target
@@ -119,7 +123,7 @@ public record SystemService(String user, Paths paths) {
                 AccuracySec=1
                 RemainAfterElapse=no
                 """.formatted(UNDO_SECONDS));
-        files.put(UNITS.resolve("chiddify-undo.service"), mark + """
+        files.put(UNITS.resolve(UNDOING), mark + """
                 [Unit]
                 Description=Turn chiddify's TUN mode off, because nobody confirmed it
 
@@ -131,12 +135,13 @@ public record SystemService(String user, Paths paths) {
         files.put(RULES.resolve("50-chiddify.rules"), mark.replace("#", "//") + """
                 polkit.addRule(function(action, subject) {
                     if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "%s"
-                            && ["%s", "%s"].indexOf(action.lookup("unit")) >= 0
+                            && ["%s", "%s", "%s"].indexOf(action.lookup("unit")) >= 0
                             && ["start", "stop", "restart", "reset-failed"].indexOf(action.lookup("verb")) >= 0) {
                         return polkit.Result.YES;
                     }
                 });
-                """.formatted(user, UNIT, UNDO));
+                """.formatted(user, UNIT, UNDO, UNDOING));
+        files.putAll(last);
         return files;
     }
 
@@ -166,25 +171,39 @@ public record SystemService(String user, Paths paths) {
         system("enable", "--quiet", BOOT);
     }
 
-    /** Runs as root. Works for whatever user it was installed for. */
+    /** Runs as root. Works for whatever user it was installed for. Goes on after a problem, and reports the first one. */
     public static void uninstall() {
+        List<Failure> problems = new ArrayList<>();
         if (Files.exists(UNITS.resolve(BOOT))) {
-            system("disable", "--quiet", BOOT);
+            attempt(problems, () -> system("disable", "--quiet", BOOT));
         }
-        for (String unit : List.of(UNDO, UNIT)) {
+        for (String unit : List.of(UNDO, UNDOING, UNIT)) {
             if (Files.exists(UNITS.resolve(unit))) {
-                system("stop", unit);
+                attempt(problems, () -> system("stop", unit));
             }
         }
+        for (Path file : List.of(UNITS.resolve(BOOT), UNITS.resolve(UNDO), UNITS.resolve(UNDOING), UNITS.resolve(UNIT),
+                RULES.resolve("50-chiddify.rules"))) {
+            attempt(problems, () -> {
+                try {
+                    Files.deleteIfExists(file);
+                } catch (IOException e) {
+                    throw new Failure("cannot remove " + file + ": " + e.getMessage());
+                }
+            });
+        }
+        attempt(problems, () -> system("daemon-reload"));
+        if (!problems.isEmpty()) {
+            throw problems.getFirst();
+        }
+    }
+
+    private static void attempt(List<Failure> problems, Runnable step) {
         try {
-            for (String name : List.of(UNIT, BOOT, UNDO, "chiddify-undo.service")) {
-                Files.deleteIfExists(UNITS.resolve(name));
-            }
-            Files.deleteIfExists(RULES.resolve("50-chiddify.rules"));
-        } catch (IOException e) {
-            throw new Failure("cannot remove the service: " + e.getMessage());
+            step.run();
+        } catch (Failure e) {
+            problems.add(e);
         }
-        system("daemon-reload");
     }
 
     private static void system(String... arguments) {
