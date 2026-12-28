@@ -8,8 +8,8 @@ GitHub builds releases. A person starts one, signs it and publishes it.
        gh workflow run release.yml -R sepgh/chiddify
 
    It refuses a version that is already released. It runs all tests, builds the package in a
-   Debian 13 container, installs it, tests the installed program, and creates a **draft** release
-   with the package and `SHA256SUMS`. Nobody else can see a draft.
+   Debian 13 container, installs it, tests the installed program, installs the other one in Fedora,
+   and creates a **draft** release with both packages and `SHA256SUMS`. Nobody else can see a draft.
 3. Test the package in the cui-linux VM: see [Building and testing](building.md).
 4. Sign it, on the computer that has the private key:
 
@@ -17,7 +17,7 @@ GitHub builds releases. A person starts one, signs it and publishes it.
 
    This only accepts a commit that is in the `main` of your own copy, so that someone who takes
    over the GitHub account cannot get anything signed: look at what is new before you merge it
-   there. It lists the changes, checks that the workflow built the package from that commit, and
+   there. It lists the changes, checks that the workflow built the packages from that commit, and
    adds `release.json` and `release.json.sig` to the draft.
 5. Open the draft on the [releases page](https://github.com/sepgh/chiddify/releases) and press
    **Publish release**. This creates the tag, and `chiddify update` finds the release from then
@@ -68,6 +68,7 @@ makes a copy that has one.
 
 GitHub signs a statement that this repository's workflow built the file:
 
-    gh attestation verify chiddify_VERSION_amd64.deb --repo sepgh/chiddify
+    gh attestation verify FILE --repo sepgh/chiddify
 
-`chiddify update` does not need this. It checks the owner's signature.
+`chiddify update` does not need this. It checks the owner's signature, which covers both packages.
+For the same reason the Fedora package has no signature of rpm's own kind.

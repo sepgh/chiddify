@@ -8,6 +8,7 @@ import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.SafeFiles;
 import io.github.sepgh.chiddify.update.Installer;
+import io.github.sepgh.chiddify.update.PackageKind;
 import io.github.sepgh.chiddify.update.Release;
 import io.github.sepgh.chiddify.update.ReleaseSite;
 import java.io.File;
@@ -117,7 +118,7 @@ final class UpdateCommand {
         Path directory = paths.updates();
         try {
             SafeFiles.directory(directory);
-            clear(directory, List.of(release.packageName(), Release.packageName(Version.CURRENT)));
+            clear(directory, List.of(release.packageName(), release.kind().file(Version.CURRENT)));
             if (!installer.keepsCurrent()) {
                 keepCurrent(releases, directory);
             }
@@ -219,7 +220,7 @@ final class UpdateCommand {
             }
             if (code > 1) {
                 throw new Failure("the installation was interrupted (" + code + "). Try again; if that fails, repair it with:"
-                        + " sudo dpkg --configure -a");
+                        + " " + PackageKind.here().repair());
             }
             if (code != 0) {
                 throw new Failure(Failure.NEEDS_ELEVATION, "nothing was changed: sudo did not allow it");
@@ -237,7 +238,7 @@ final class UpdateCommand {
         if (!root()) {
             throw new Failure(Failure.USAGE, "this is a part of: chiddify update");
         }
-        // Half a package is worse than a late answer to Ctrl-C or to a closed terminal. apt inherits this.
+        // Half a package is worse than a late answer to Ctrl-C or to a closed terminal. The package manager inherits this.
         Signal.handle(new Signal("INT"), SignalHandler.SIG_IGN);
         Signal.handle(new Signal("HUP"), SignalHandler.SIG_IGN);
         out.note("Installing. This waits up to a minute when another program is installing packages.");

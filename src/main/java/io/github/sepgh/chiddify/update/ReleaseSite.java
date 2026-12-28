@@ -31,18 +31,20 @@ public final class ReleaseSite {
     private final List<String> keys;
     private final InetSocketAddress via;
     private final Duration patience;
+    private final PackageKind kind;
 
     /** @param via an HTTP proxy, or null to connect directly */
     public ReleaseSite(String url, List<String> keys, InetSocketAddress via) {
-        this(url, keys, via, Duration.ofSeconds(30));
+        this(url, keys, via, Duration.ofSeconds(30), PackageKind.here());
     }
 
     /** @param patience how long the site may send nothing */
-    ReleaseSite(String url, List<String> keys, InetSocketAddress via, Duration patience) {
+    ReleaseSite(String url, List<String> keys, InetSocketAddress via, Duration patience, PackageKind kind) {
         this.url = url;
         this.keys = keys;
         this.via = via;
         this.patience = patience;
+        this.kind = kind;
     }
 
     /** The newest published release, or empty when there is none with a signature. */
@@ -58,7 +60,7 @@ public final class ReleaseSite {
         try (HttpClient client = client()) {
             Optional<byte[]> json = text(client, place + Release.JSON);
             Optional<byte[]> signature = json.isEmpty() ? json : text(client, place + Release.SIGNATURE);
-            return signature.map(s -> Release.verified(json.get(), s, keys));
+            return signature.map(s -> Release.verified(json.get(), s, keys, kind));
         }
     }
 

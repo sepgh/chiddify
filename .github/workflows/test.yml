@@ -51,7 +51,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
-          path: build/*.deb
+          path: |
+            build/*.deb
+            build/*.rpm
           if-no-files-found: error
           retention-days: 14
 
@@ -78,3 +80,23 @@ jobs:
         run: tests/e2e/package.sh build/*.deb "$RUNNER_TEMP/xray/xray"
       - name: Update, refuse bad updates, and return
         run: tests/e2e/update.sh build/*.deb
+
+  fedora:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [44, 45]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: build
+      - run: tests/e2e/fetch-xray.sh "$RUNNER_TEMP/xray"
+      - name: Install, use, update and remove the package in Fedora
+        run: tests/e2e/fedora.sh ${{ matrix.version }} build/*.rpm "$RUNNER_TEMP/xray/xray"

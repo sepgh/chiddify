@@ -24,7 +24,7 @@ import java.util.stream.Stream;
  */
 public final class Installer {
     /** Gives a package file to the system. */
-    public interface Apt {
+    public interface Packages {
         /** @return whether the package is installed now */
         boolean install(Path file, String version, boolean older);
     }
@@ -34,17 +34,23 @@ public final class Installer {
     private final Path store;
     private final String current;
     private final List<String> keys;
-    private final Apt apt;
+    private final PackageKind kind;
+    private final Packages packages;
 
     public Installer() {
-        this(Path.of("/var/lib/chiddify"), Version.CURRENT, Version.UPDATE_KEYS, new SystemApt());
+        this(PackageKind.here());
     }
 
-    Installer(Path store, String current, List<String> keys, Apt apt) {
+    private Installer(PackageKind kind) {
+        this(Path.of("/var/lib/chiddify"), Version.CURRENT, Version.UPDATE_KEYS, kind, new SystemPackages(kind));
+    }
+
+    Installer(Path store, String current, List<String> keys, PackageKind kind, Packages packages) {
         this.store = store;
         this.current = current;
         this.keys = keys;
-        this.apt = apt;
+        this.kind = kind;
+        this.packages = packages;
     }
 
     /** Whether the installed version's package is kept and whole, which a later rollback needs. */
@@ -55,7 +61,7 @@ public final class Installer {
     private boolean whole(String version) {
         Path place = store.resolve(version);
         try {
-            Release release = Release.read(small(place.resolve(version + ".json")), new byte[0]);
+            Release release = Release.read(small(place.resolve(version + ".json")), new byte[0], kind);
             try (InputStream in = Files.newInputStream(place.resolve(release.packageName()))) {
                 return release.version().equals(version) && release.sha256()
                         .equals(Checksum.copy(in, OutputStream.nullOutputStream(), release.size()));
@@ -107,7 +113,7 @@ public final class Installer {
                 keep(from, current);
             }
             Path file = keep(from, version);
-            if (!apt.install(file, version, false)) {
+            if (!packages.install(file, version, false)) {
                 delete(store.resolve(version));
                 throw new Failure("the package was not installed; see the messages above");
             }
@@ -123,8 +129,8 @@ public final class Installer {
             if (!whole(version)) {
                 throw new Failure("the kept package of " + version + " is damaged; install that version by hand");
             }
-            Path file = store.resolve(version).resolve(Release.packageName(version));
-            if (!apt.install(file, version, true)) {
+            Path file = store.resolve(version).resolve(kind.file(version));
+            if (!packages.install(file, version, true)) {
                 throw new Failure("the earlier package was not installed; see the messages above");
             }
             tidy(version);
@@ -159,7 +165,8 @@ public final class Installer {
     /** Copies a release into the store and checks the copy. */
     private Path keep(Path from, String version) throws IOException {
         Path copy = Files.createDirectory(store.resolve(NEW));
-        Release release = Release.verified(small(from.resolve(version + ".json")), small(from.resolve(version + ".sig")), keys);
+        Release release = Release.verified(small(from.resolve(version + ".json")), small(from.resolve(version + ".sig")), keys,
+                kind);
         if (!release.version().equals(version)) {
             throw new Failure("this is version " + release.version() + ", not " + version);
         }

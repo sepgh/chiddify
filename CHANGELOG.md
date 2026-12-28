@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.1
+
+chiddify for Fedora.
+
+- A package for Fedora 44 and 45 (64-bit Intel or AMD), with the same program and the same hiddify-core as the
+  one for Debian. Install it with `sudo dnf install ./chiddify-0.2.1-1.x86_64.rpm`.
+- `chiddify update` and `chiddify update --rollback` work there too, with the same signature check.
+
 ## 0.2.0
 
 The full-screen interface: run `chiddify` without a command.

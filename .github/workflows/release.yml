@@ -63,12 +63,14 @@ jobs:
         with:
           name: package
           path: .
-      - name: Write the checksum
-        run: sha256sum "chiddify_${VERSION}_amd64.deb" >SHA256SUMS
-      - name: Attest that this workflow built the package from this commit
+      - name: Write the checksums
+        run: sha256sum "chiddify_${VERSION}_amd64.deb" "chiddify-${VERSION}-1.x86_64.rpm" >SHA256SUMS
+      - name: Attest that this workflow built the packages from this commit
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: "*.deb"
+          subject-path: |
+            *.deb
+            *.rpm
       - name: Create the draft
         run: |
           # An unpublished draft of the same version is replaced.
@@ -79,15 +81,16 @@ jobs:
 
           ## Install
 
-          Update an installed chiddify with \`chiddify update\`. To install it on Debian 13 (64-bit Intel or AMD), download the package and run:
+          Update an installed chiddify with \`chiddify update\`. To install it on a 64-bit Intel or AMD computer, download the package for your system and run one of these:
 
-              sudo apt install ./chiddify_${VERSION}_amd64.deb
+              sudo apt install ./chiddify_${VERSION}_amd64.deb          # Debian 13
+              sudo dnf install ./chiddify-${VERSION}-1.x86_64.rpm       # Fedora 44 and 45
 
           It includes hiddify-core $CORE, the version it was tested with.
 
-          Check first that GitHub built this file from this repository:
+          Check first that GitHub built the file from this repository:
 
-              gh attestation verify chiddify_${VERSION}_amd64.deb --repo $GITHUB_REPOSITORY
+              gh attestation verify FILE --repo $GITHUB_REPOSITORY
           NOTES
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "chiddify $VERSION" \
-            --notes-file notes.md "chiddify_${VERSION}_amd64.deb" SHA256SUMS
+            --notes-file notes.md "chiddify_${VERSION}_amd64.deb" "chiddify-${VERSION}-1.x86_64.rpm" SHA256SUMS

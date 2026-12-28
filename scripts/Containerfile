@@ -13,3 +13,4 @@ RUN curl --fail --silent --show-error --location --output /tmp/graalvm.tar.gz "$
 	&& tar -xzf /tmp/graalvm.tar.gz -C /opt/graalvm --strip-components=1 \
 	&& rm /tmp/graalvm.tar.gz
 ENV JAVA_HOME=/opt/graalvm PATH=/opt/graalvm/bin:/usr/local/bin:/usr/bin:/bin
+RUN apt-get update && apt-get install -y --no-install-recommends rpm && rm -rf /var/lib/apt/lists/*
