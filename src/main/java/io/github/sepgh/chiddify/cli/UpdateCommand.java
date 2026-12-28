@@ -14,15 +14,12 @@ import io.github.sepgh.chiddify.update.ReleaseSite;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-import sun.misc.Signal;
-import sun.misc.SignalHandler;
 
 /**
  * {@code chiddify update}. The user's part looks, checks, asks and downloads. Only the last step runs as root: the
@@ -31,10 +28,6 @@ import sun.misc.SignalHandler;
 final class UpdateCommand {
     /** Not for people, so the help does not list it. */
     static final String AS_ROOT = "update-as-root";
-
-    private static final String PROGRAM = "/usr/bin/chiddify";
-    /** The root part failed and said why. sudo itself ends with 1. */
-    private static final int ROOT_FAILED = 5;
 
     private final Paths paths;
     private final InputStream in;
@@ -194,7 +187,7 @@ final class UpdateCommand {
 
     private static void fromPackage() {
         try {
-            if (Path.of("/proc/self/exe").toRealPath().equals(Path.of(PROGRAM))) {
+            if (Path.of("/proc/self/exe").toRealPath().equals(Path.of(Elevated.PROGRAM))) {
                 return;
             }
         } catch (IOException e) {
@@ -204,45 +197,15 @@ final class UpdateCommand {
     }
 
     private void asRoot(String... what) {
-        List<String> command = new ArrayList<>();
-        if (!root()) {
-            out.note("Installing needs administrator rights, for this step only.");
-            command.addAll(List.of("sudo", "--"));
-        }
-        command.addAll(List.of(PROGRAM, AS_ROOT));
-        command.addAll(List.of(what));
-        // Ctrl-C belongs to sudo's question now. After that, the root part ignores it.
-        Signal.handle(new Signal("INT"), signal -> { });
-        try {
-            int code = new ProcessBuilder(command).inheritIO().start().waitFor();
-            if (code == ROOT_FAILED) {
-                throw new Failure("chiddify was not changed as asked; the reason is above");
-            }
-            if (code > 1) {
-                throw new Failure("the installation was interrupted (" + code + "). Try again; if that fails, repair it with:"
-                        + " " + PackageKind.here().repair());
-            }
-            if (code != 0) {
-                throw new Failure(Failure.NEEDS_ELEVATION, "nothing was changed: sudo did not allow it");
-            }
-        } catch (IOException e) {
-            throw new Failure(Failure.NEEDS_ELEVATION, "nothing was changed: sudo is missing; as root, run: chiddify update");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new Failure("interrupted");
-        }
+        List<String> all = new ArrayList<>(List.of(AS_ROOT));
+        all.addAll(List.of(what));
+        Elevated.run(out, "update", "Try again; if that fails, repair it with: " + PackageKind.here().repair(), all);
     }
 
     /** The part behind sudo. */
     int asRoot(List<String> what) {
-        if (!root()) {
-            throw new Failure(Failure.USAGE, "this is a part of: chiddify update");
-        }
-        // Half a package is worse than a late answer to Ctrl-C or to a closed terminal. The package manager inherits this.
-        Signal.handle(new Signal("INT"), SignalHandler.SIG_IGN);
-        Signal.handle(new Signal("HUP"), SignalHandler.SIG_IGN);
-        out.note("Installing. This waits up to a minute when another program is installing packages.");
-        try {
+        return Elevated.asRoot("update", () -> {
+            out.note("Installing. This waits up to a minute when another program is installing packages.");
             if (what.size() == 3 && what.getFirst().equals("install")) {
                 installer.install(Path.of(what.get(1)), what.get(2));
             } else if (what.equals(List.of("rollback"))) {
@@ -250,17 +213,6 @@ final class UpdateCommand {
             } else {
                 throw new Failure("this is a part of: chiddify update");
             }
-            return 0;
-        } catch (RuntimeException e) {
-            throw new Failure(ROOT_FAILED, e instanceof Failure ? e.getMessage() : "this is a bug: " + e);
-        }
-    }
-
-    private static boolean root() {
-        try {
-            return Files.getAttribute(Path.of("/proc/self"), "unix:uid").equals(0);
-        } catch (IOException e) {
-            return false;
-        }
+        });
     }
 }

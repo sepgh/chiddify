@@ -6,6 +6,8 @@ import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.store.Settings;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,13 +17,16 @@ import java.util.Map;
 public final class CoreConfig {
     /** The group that the user switches. */
     static final String SELECT = "select";
+    /** The network interface of TUN mode. */
+    public static final String TUN = "chiddify0";
 
     private CoreConfig() {}
 
     /**
      * @param cache where the core remembers its choices, or null for a core that only tests
+     * @param tun whether the core takes the traffic of every program
      */
-    public static Map<String, Object> build(State state, Settings settings, Endpoint api, Path cache) {
+    public static Map<String, Object> build(State state, Settings settings, Endpoint api, Path cache, boolean tun) {
         List<Server> servers = state.active();
         List<String> choices = servers.stream().filter(s -> !s.helper()).map(Server::id).toList();
         if (choices.isEmpty()) {
@@ -54,13 +59,20 @@ public final class CoreConfig {
                     settings.allowLan() ? "0.0.0.0" : "127.0.0.1", "listen_port", (long) settings.port()));
         }
 
+        if (tun) {
+            // Without an IPv6 address here, IPv6 traffic would go around the server.
+            List<String> addresses = ipv6() ? List.of("172.19.0.1/30", "fdfe:dcba:9876::1/126") : List.of("172.19.0.1/30");
+            inbounds.add(Json.object("type", "tun", "tag", "tun", "interface_name", TUN, "address", addresses, "mtu", 1500L,
+                    "auto_route", true, "strict_route", true));
+        }
+
         Map<String, Object> direct = settings.directDns().equals("system")
                 ? Json.object("type", "local", "tag", "direct-dns")
                 : Json.object("type", "udp", "tag", "direct-dns", "server", settings.directDns());
         Map<String, Object> dns = Json.object("servers", List.of(direct,
                 Json.object("type", "tcp", "tag", "remote-dns", "server", settings.remoteDns(), "detour", SELECT),
                 Json.object("type", "hosts", "tag", "no-names", "path", List.of("/dev/null"))),
-                "rules", dnsRules(settings.rules()), "final", "remote-dns");
+                "rules", dnsRules(settings, tun), "final", "remote-dns");
 
         List<Object> rules = new ArrayList<>(List.of(
                 Json.object("action", "sniff"),
@@ -93,15 +105,29 @@ public final class CoreConfig {
     }
 
     /** The names of sites that are reached directly are looked up directly too. */
-    private static List<Object> dnsRules(List<Rule> rules) {
-        List<Object> result = new ArrayList<>(List.of(Json.object("clash_mode", "Direct", "server", "direct-dns"),
+    private static List<Object> dnsRules(Settings settings, boolean tun) {
+        List<Object> result = new ArrayList<>();
+        if (tun && !settings.ipv6()) {
+            // Programs prefer IPv6, and wait a long time when the server has none. So they never hear of it.
+            result.add(Json.object("inbound", List.of("tun"), "query_type", List.of("AAAA"), "action", "predefined"));
+        }
+        result.addAll(List.of(Json.object("clash_mode", "Direct", "server", "direct-dns"),
                 Json.object("clash_mode", "Global", "server", "remote-dns")));
-        rules.stream().filter(Rule::on).filter(r -> List.of("domain", "suffix", "keyword").contains(r.kind())).forEach(r -> {
+        settings.rules().stream().filter(Rule::on).filter(r -> List.of("domain", "suffix", "keyword").contains(r.kind())).forEach(r -> {
             Map<String, Object> rule = match(r);
             rule.put("server", r.action().equals("direct") ? "direct-dns" : "remote-dns");
             result.add(rule);
         });
         return result;
+    }
+
+    /** Whether this computer can give a new network interface an IPv6 address. */
+    private static boolean ipv6() {
+        try {
+            return Files.readString(Path.of("/proc/sys/net/ipv6/conf/default/disable_ipv6")).strip().equals("0");
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static List<Object> route(Rule rule) {

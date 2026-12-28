@@ -1,0 +1,10 @@
+[Unit]
+Description=Update chiddify's subscriptions, and look for a new version of it
+
+[Timer]
+OnStartupSec=3min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

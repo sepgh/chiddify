@@ -23,6 +23,9 @@ install -D -m 755 .core/hiddify-core "$root/usr/lib/chiddify/hiddify-core"
 install -D -m 644 .core/libcronet.so "$root/usr/lib/chiddify/libcronet.so"
 install -D -m 644 .core/LICENSE.md "$root/usr/share/doc/chiddify/hiddify-core-LICENSE.md"
 sed "s/@CORE@/$core/g" packaging/copyright >"$root/usr/share/doc/chiddify/copyright"
+install -D -m 644 -t "$root/usr/lib/systemd/user" packaging/chiddify-background.{service,timer}
+mkdir "$root/usr/lib/systemd/user/timers.target.wants"
+ln -s ../chiddify-background.timer "$root/usr/lib/systemd/user/timers.target.wants/"
 for page in first-connection links-and-subscriptions commands; do
 	install -m 644 "docs/$page.md" "$root/usr/share/doc/chiddify/"
 done
@@ -38,7 +41,7 @@ container /src/scripts/rpm.sh /build/package "$version" "$core" "/build/$rpm"
 size=$(du -sk "$root" | cut -f1)
 mkdir "$root/DEBIAN"
 sed "s/@VERSION@/$version/; s/@SIZE@/$size/; s/@CORE@/$core/" packaging/control >"$root/DEBIAN/control"
-install -m 755 packaging/postrm "$root/DEBIAN/postrm"
+install -m 755 packaging/postrm packaging/prerm "$root/DEBIAN/"
 chmod 755 "$root/DEBIAN"
 chmod 644 "$root/DEBIAN/control"
 container dpkg-deb --root-owner-group --build /build/package "/build/$deb"

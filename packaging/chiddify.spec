@@ -18,6 +18,7 @@ Requires:       libgcc_s.so.1()(64bit)
 Requires:       libz.so.1()(64bit)
 Requires:       systemd
 Requires:       ca-certificates
+Recommends:     polkit
 
 %description
 A terminal client for proxy subscriptions. It imports the links and
@@ -30,6 +31,12 @@ It never downloads another one.
 %install
 cp -a %{source}/. %{buildroot}/
 
+%preun
+# An upgrade keeps the system service.
+if [ "$1" = 0 ] && [ -e /etc/systemd/system/chiddify.service ]; then
+	/usr/bin/chiddify service-as-root uninstall || :
+fi
+
 %postun
 # "chiddify update" keeps the previous package here.
 if [ "$1" = 0 ]; then
@@ -40,4 +47,6 @@ fi
 %defattr(-,root,root,-)
 /usr/bin/chiddify
 /usr/lib/chiddify
+/usr/lib/systemd/user/chiddify-background.*
+/usr/lib/systemd/user/timers.target.wants/chiddify-background.timer
 %doc /usr/share/doc/chiddify

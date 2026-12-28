@@ -24,6 +24,7 @@ public final class Main {
               status [--json]        show the connection; exit code 3 when there is none
               use NAME|auto          choose a server, also while connected
               mode rule|global|direct
+              tun on [--yes] | off   send the traffic of every program through chiddify, or not
               env                    print proxy variables: eval "$(chiddify env)"
 
             Servers
@@ -38,6 +39,8 @@ public final class Main {
               sub remove|enable|disable NAME
 
             chiddify itself
+              service install        connect as a system service: for TUN, at boot, and after logout
+              service uninstall | status
               update [--yes]         look for a new version, check it and install it
               update --check [--json]
               update --rollback      return to the version before

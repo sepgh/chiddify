@@ -2,22 +2,28 @@ package io.github.sepgh.chiddify.app;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.Text;
+import io.github.sepgh.chiddify.Version;
 import io.github.sepgh.chiddify.core.CoreApi;
 import io.github.sepgh.chiddify.core.CoreBinary;
+import io.github.sepgh.chiddify.core.CoreConfig;
 import io.github.sepgh.chiddify.core.CoreService;
 import io.github.sepgh.chiddify.core.CoreService.Running;
+import io.github.sepgh.chiddify.core.SystemService;
 import io.github.sepgh.chiddify.core.Tester;
 import io.github.sepgh.chiddify.importer.CoreParser;
 import io.github.sepgh.chiddify.importer.ImportResult;
 import io.github.sepgh.chiddify.importer.Importer;
 import io.github.sepgh.chiddify.importer.Input;
 import io.github.sepgh.chiddify.importer.InputReader;
+import io.github.sepgh.chiddify.json.Json;
+import io.github.sepgh.chiddify.json.JsonException;
 import io.github.sepgh.chiddify.model.Profile;
 import io.github.sepgh.chiddify.model.Rejected;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
 import io.github.sepgh.chiddify.store.Paths;
 import io.github.sepgh.chiddify.store.Rules;
+import io.github.sepgh.chiddify.store.SafeFiles;
 import io.github.sepgh.chiddify.store.Settings;
 import io.github.sepgh.chiddify.store.StateStore;
 import io.github.sepgh.chiddify.sub.Fetcher;
@@ -41,8 +47,10 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Everything chiddify can do, without a word of output: the commands print the results and the interface draws them.
@@ -52,6 +60,7 @@ public class Actions {
     /** The profile of servers that were added one by one. */
     public static final String LOCAL = "local";
     public static final String LOCAL_NAME = "My servers";
+    private static final String TIMER = "chiddify-background.timer";
     private static final int LARGEST = 20 * 1024 * 1024;
 
     private final Map<String, String> env;
@@ -95,7 +104,9 @@ public class Actions {
 
     /** Only starting needs the core's program, so the rest works without it. */
     public CoreService service(boolean toStart) {
-        return new CoreService(toStart ? binary() : null, paths, env.getOrDefault("CHIDDIFY_UNIT", "chiddify"));
+        String own = env.get("CHIDDIFY_UNIT");
+        return new CoreService(toStart ? binary() : null, paths, own == null ? "chiddify" : own,
+                own == null && SystemService.installed(paths));
     }
 
     // Connection
@@ -120,10 +131,24 @@ public class Actions {
     /** @return the new connection, or empty when there was one already */
     public Optional<Running> up() {
         CoreService service = service(true);
-        State state = state();
-        Settings settings = settings();
-        return Optional.ofNullable(service.exclusively(() -> service.running().isPresent() ? null
-                : service.start(state, settings)));
+        startTimer();
+        // The state is read behind the lock everywhere here: another chiddify may just be changing it.
+        return Optional.ofNullable(service.exclusively(() -> {
+            State state = state();
+            return service.running().isPresent() ? null : service.start(state, settings(), tun(service, state));
+        }));
+    }
+
+    /** Every session starts the timer for updates in the background. This is for the one that installed chiddify. */
+    private void startTimer() {
+        if (!env.containsKey("CHIDDIFY_UNIT") && Files.exists(Path.of("/usr/lib/systemd/user", TIMER))) {
+            try {
+                new ProcessBuilder("systemctl", "--user", "--no-block", "start", TIMER).redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            } catch (IOException e) {
+                // The next session starts it.
+            }
+        }
     }
 
     /** @return whether there was a connection */
@@ -131,6 +156,10 @@ public class Actions {
         CoreService service = service(false);
         return service.exclusively(() -> {
             boolean exists = service.exists();
+            if (service.system()) {
+                // It would connect again.
+                service.endUndo();
+            }
             service.stop();
             return exists;
         });
@@ -139,13 +168,159 @@ public class Actions {
     /** @return the state that the new connection uses */
     public State restart() {
         CoreService service = service(true);
-        State state = state();
-        Settings settings = settings();
-        service.exclusively(() -> {
+        return service.exclusively(() -> {
+            State state = state();
+            Settings settings = settings();
+            boolean tun = tun(service, state);
             service.stop();
-            return service.start(state, settings);
+            service.start(state, settings, tun);
+            return state;
         });
-        return state;
+    }
+
+    /** Goes on with the connection of another kind of service, after the system service was installed or removed. */
+    public void moveFrom(CoreService old) {
+        old.exclusively(() -> {
+            old.stop();
+            return null;
+        });
+        up();
+    }
+
+    // TUN
+
+    /** Without its service, TUN must not quietly become a connection that most programs do not use. */
+    private static boolean tun(CoreService service, State state) {
+        if (state.tun() && !service.system()) {
+            throw new Failure("TUN is on, and the system service that it needs is gone. Install it again with"
+                    + " \"chiddify service install\", or turn TUN off with \"chiddify tun off\"");
+        }
+        return state.tun();
+    }
+
+    /**
+     * Connects with TUN for a trial. The system goes back to a connection without it soon, whatever happens to this
+     * program, unless {@link #keepTun} is called.
+     */
+    public Running tryTun() {
+        CoreService service = service(true);
+        if (!service.system()) {
+            throw new Failure("TUN needs the system service; install it with: chiddify service install");
+        }
+        return service.exclusively(() -> {
+            Settings settings = settings();
+            boolean connected = service.exists();
+            // The system connects again when it ends the trial, and that must not be with TUN.
+            State state = store.update(s -> s.withTun(false));
+            service.startUndo();
+            try {
+                service.stop();
+                Running now = service.start(state, settings, true);
+                // The time to answer starts here.
+                service.startUndo();
+                return now;
+            } catch (Failure e) {
+                if (connected) {
+                    service.start(state, settings, false);
+                }
+                service.stopUndo();
+                throw e;
+            }
+        });
+    }
+
+    /** Keeps the TUN connection that {@link #tryTun} made, for later connections too. */
+    public void keepTun() {
+        CoreService service = service(false);
+        service.exclusively(() -> {
+            boolean inTime = service.running().filter(Running::tun).isPresent();
+            if (inTime) {
+                store.update(s -> s.withTun(true));
+                // Last, so that TUN also goes off when something above fails.
+                inTime = service.stopUndo();
+            }
+            if (!inTime) {
+                store.update(s -> s.withTun(false));
+                throw new Failure("the answer came too late; TUN is off again");
+            }
+            return null;
+        });
+    }
+
+    /** @return whether there is a connection, which has no TUN now */
+    public boolean tunOff() {
+        CoreService service = service(false);
+        return service.exclusively(() -> {
+            State state = store.update(s -> s.withTun(false));
+            boolean connected = service.exists();
+            if (service.system()) {
+                if (connected && mayHaveTun(service)) {
+                    // The network comes first. A mistake in the settings only shows after that.
+                    service.stop();
+                    service(true).start(state, settings(), false);
+                }
+                // Last: until here, the system turns TUN off when this program cannot.
+                service.stopUndo();
+            }
+            return connected;
+        });
+    }
+
+    private static boolean mayHaveTun(CoreService service) {
+        try {
+            return service.running().map(Running::tun).orElse(true);
+        } catch (Failure e) {
+            return true;
+        }
+    }
+
+    /** Other programs that take all traffic, by the names of their network interfaces. Two of them get in each other's way. */
+    public static List<String> otherTunnels() {
+        try (Stream<Path> all = Files.list(Path.of("/sys/class/net"))) {
+            return all.filter(p -> !p.getFileName().toString().equals(CoreConfig.TUN)).filter(p -> {
+                try {
+                    // The kernel's number for an interface that has IP packets and no hardware.
+                    return Files.readString(p.resolve("type")).strip().equals("65534");
+                } catch (IOException e) {
+                    return false;
+                }
+            }).map(p -> p.getFileName().toString()).sorted().toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    // News
+
+    /** Looks for a new version of chiddify once a day, and remembers what it found. */
+    public void lookForNews(Supplier<Optional<String>> newest) {
+        long now = Instant.now().getEpochSecond();
+        try {
+            if (Files.exists(paths.newsFile()) && now - Json.number(Json.parseObject(Files.readString(paths.newsFile())),
+                    "checked", 0) < 23 * 3600) {
+                return;
+            }
+        } catch (IOException | JsonException e) {
+            // Then look again.
+        }
+        String version = newest.get().orElse(Version.CURRENT);
+        try {
+            SafeFiles.directory(paths.state());
+            SafeFiles.write(paths.newsFile(), Json.write(Json.object("checked", now, "version", version)));
+        } catch (IOException e) {
+            throw new Failure("cannot write to " + paths.state() + ": " + e.getMessage());
+        }
+    }
+
+    /** The newer version that the last look found. */
+    public Optional<String> news() {
+        try {
+            String version = Json.string(Json.parseObject(Files.readString(paths.newsFile())), "version", "");
+            return version.matches("\\d+\\.\\d+\\.\\d+") && Version.compare(version, Version.CURRENT) > 0 ? Optional.of(version)
+                    : Optional.empty();
+        } catch (IOException | JsonException e) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -295,7 +470,12 @@ public class Actions {
     public static List<Profile> subscriptions(State state, boolean onlyDue) {
         long now = Instant.now().getEpochSecond();
         return state.profiles().stream().filter(Profile::subscription).filter(Profile::enabled)
-                .filter(p -> !onlyDue || (p.intervalHours() > 0 && now - p.checked() >= p.intervalHours() * 3600)).toList();
+                .filter(p -> !onlyDue || now - p.checked() >= hours(p) * 3600).toList();
+    }
+
+    /** How long to wait for the next update: what the provider says, or a day. After a failure, an hour. */
+    private static long hours(Profile p) {
+        return p.problem() != null ? 1 : p.intervalHours() > 0 ? p.intervalHours() : 24;
     }
 
     public Updated update(Profile old, InetSocketAddress via) {

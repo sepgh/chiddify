@@ -7,6 +7,7 @@ import io.github.sepgh.chiddify.Version;
 import io.github.sepgh.chiddify.app.Actions;
 import io.github.sepgh.chiddify.core.CoreApi;
 import io.github.sepgh.chiddify.core.CoreService.Running;
+import io.github.sepgh.chiddify.core.SystemService;
 import io.github.sepgh.chiddify.importer.Input;
 import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Profile;
@@ -17,6 +18,7 @@ import io.github.sepgh.chiddify.model.Usage;
 import io.github.sepgh.chiddify.store.Settings;
 import io.github.sepgh.chiddify.update.Checksum;
 import io.github.sepgh.chiddify.update.Installer;
+import io.github.sepgh.chiddify.update.Release;
 import io.github.sepgh.chiddify.update.ReleaseSite;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -59,7 +61,7 @@ final class Commands {
 
     int run(String command, List<String> rest) {
         return switch (command) {
-            case "up" -> up(new Arguments(command, rest, Set.of(), Set.of()));
+            case "up" -> up(new Arguments(command, rest, Set.of("--at-boot"), Set.of()));
             case "down" -> down(new Arguments(command, rest, Set.of(), Set.of()));
             case "restart" -> restart(new Arguments(command, rest, Set.of(), Set.of()));
             case "status" -> status(new Arguments(command, rest, Set.of(JSON), Set.of()));
@@ -74,6 +76,10 @@ final class Commands {
             case "update" -> updates().update(new Arguments(command, rest,
                     Set.of(JSON, "--check", "--rollback", "--yes"), Set.of()));
             case UpdateCommand.AS_ROOT -> updates().asRoot(rest);
+            case "tun" -> new ServiceCommands(env, actions, in, out).tun(rest);
+            case "service" -> new ServiceCommands(env, actions, in, out).service(rest);
+            case ServiceCommands.AS_ROOT -> new ServiceCommands(env, actions, in, out).asRoot(rest);
+            case "background" -> background(new Arguments(command, rest, Set.of(), Set.of()));
             case "doctor" -> doctor(new Arguments(command, rest, Set.of(JSON), Set.of()));
             default -> throw new Failure(Failure.USAGE,
                     "unknown command \"" + Text.name(command) + "\"; see: chiddify --help");
@@ -81,9 +87,30 @@ final class Commands {
     }
 
     private UpdateCommand updates() {
-        return new UpdateCommand(actions.paths(), in, out,
-                () -> new ReleaseSite(Version.UPDATE_URL, Version.UPDATE_KEYS, actions.proxy()),
-                new Installer(), () -> actions.runningIfKnown().isPresent());
+        return new UpdateCommand(actions.paths(), in, out, this::site, new Installer(),
+                () -> actions.runningIfKnown().isPresent());
+    }
+
+    private ReleaseSite site() {
+        return new ReleaseSite(Version.UPDATE_URL, Version.UPDATE_KEYS, actions.proxy());
+    }
+
+    /** What the timer in the user's systemd session runs every hour. */
+    private int background(Arguments arguments) {
+        arguments.none();
+        Settings settings = actions.settings();
+        if (settings.autoUpdate()) {
+            // The profile remembers a problem, and the next hour tries again.
+            update(Actions.subscriptions(actions.state(), true), false);
+        }
+        if (settings.checkUpdates()) {
+            try {
+                actions.lookForNews(() -> site().newest().map(Release::version));
+            } catch (Failure e) {
+                out.note("No news: " + e.getMessage());
+            }
+        }
+        return 0;
     }
 
     private Running connected() {
@@ -95,6 +122,10 @@ final class Commands {
 
     private int up(Arguments arguments) {
         arguments.none();
+        if (arguments.has("--at-boot") && (!actions.settings().atBoot() || actions.state().active().isEmpty())) {
+            out.line("Not connecting at boot; the settings do not ask for it.");
+            return 0;
+        }
         Optional<Running> running = actions.up();
         if (running.isEmpty()) {
             out.line("Already connected.");
@@ -102,6 +133,9 @@ final class Commands {
         }
         out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(actions.state()) + ".");
         out.line("Proxy for HTTP and SOCKS5: 127.0.0.1:" + running.get().proxyPort());
+        if (running.get().tun()) {
+            out.line("TUN is on: the traffic of every program goes through chiddify.");
+        }
         return 0;
     }
 
@@ -130,6 +164,7 @@ final class Commands {
                 out.json(Json.object("connected", false, "mode", state.mode(), "selected", selectedName(state)));
             } else {
                 out.line("Not connected.");
+                news();
             }
             return Failure.NOT_CONNECTED;
         }
@@ -146,7 +181,7 @@ final class Commands {
             long uptime = Math.max(Instant.now().getEpochSecond() - core.since(), 0);
             if (arguments.has(JSON)) {
                 out.json(Json.object("connected", true, "mode", state.mode(), "selected", selectedName(state), "server",
-                        name, "proxy", "127.0.0.1:" + core.proxyPort(), "uptime_seconds",
+                        name, "tun", core.tun(), "proxy", "127.0.0.1:" + core.proxyPort(), "uptime_seconds",
                         uptime, "upload_bytes", totals.up(), "download_bytes", totals.down(), "upload_speed", speed.up(),
                         "download_speed", speed.down(), "connections", (long) totals.connections()));
                 return 0;
@@ -154,11 +189,17 @@ final class Commands {
             out.line(out.paint(Out.SUCCESS, "Connected") + " for " + Units.duration(uptime));
             out.field("Server", (name == null ? "not chosen yet" : name) + (state.selected().equals(State.AUTO) ? " (automatic)" : ""));
             out.field("Mode", state.mode());
+            out.field("TUN", core.tun() ? "on, for every program" : "off");
             out.field("Proxy", "127.0.0.1:" + core.proxyPort() + " (HTTP and SOCKS5)");
             out.field("Speed", "down " + Units.bytes(speed.down()) + "/s, up " + Units.bytes(speed.up()) + "/s");
             out.field("Traffic", "down " + Units.bytes(totals.down()) + ", up " + Units.bytes(totals.up()));
+            news();
             return 0;
         }
+    }
+
+    private void news() {
+        actions.news().ifPresent(version -> out.note("chiddify " + version + " is available: chiddify update"));
     }
 
     private static String selectedName(State state) {
@@ -530,9 +571,26 @@ final class Commands {
             return Files.exists(file) ? file.toString() : "defaults";
         }));
         checks.add(check("Servers", () -> count(actions.state().active().stream().filter(s -> !s.helper()).count(), "server")));
-        checks.add(check("Systemd", () -> actions.running().isPresent() ? "user session, connected"
-                : "user session, not connected"));
-        checks.add(check("Logout", () -> Files.exists(Path.of("/var/lib/systemd/linger",
+        boolean system = SystemService.installed(actions.paths());
+        checks.add(check("Systemd", () -> (system ? "system service, " : "user session, ")
+                + (actions.running().isPresent() ? "connected" : "not connected")));
+        if (system) {
+            checks.add(check("Service", () -> {
+                if (new SystemService(System.getProperty("user.name"), actions.paths()).outdated()) {
+                    throw new Failure("it belongs to another version of chiddify; run: chiddify service install");
+                }
+                return actions.settings().atBoot() ? "connects at boot" : "does not connect at boot";
+            }));
+        }
+        checks.add(check("TUN", () -> {
+            if (actions.state().tun() && !system) {
+                throw new Failure("it is on, and its system service is gone; run: chiddify service install");
+            }
+            List<String> others = Actions.otherTunnels();
+            return (actions.state().tun() ? "on" : "off") + (others.isEmpty() ? "" : "; another program has a tunnel: "
+                    + String.join(", ", others));
+        }));
+        checks.add(check("Logout", () -> system || Files.exists(Path.of("/var/lib/systemd/linger",
                 env.getOrDefault("USER", System.getProperty("user.name")))) ? "the connection stays after logout"
                         : "the connection ends when your last session ends"));
         boolean fine = checks.stream().allMatch(Check::fine);

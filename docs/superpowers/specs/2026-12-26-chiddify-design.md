@@ -30,7 +30,7 @@ What matters most, in order:
 
 ### Non-goals for version 1
 
-- Windows, macOS, ARM, and distributions other than Debian 13 amd64.
+- Windows, macOS, ARM, and distributions other than Debian 13 and, since 0.2.1, Fedora. [owner]
 - Running a proxy server, or being a router for other machines.
 - Using two servers at once for different apps (rules may still send traffic
   direct or block it).

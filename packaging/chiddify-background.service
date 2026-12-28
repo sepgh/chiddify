@@ -1,0 +1,8 @@
+[Unit]
+Description=Update chiddify's subscriptions, and look for a new version of it
+ConditionPathExists=%S/chiddify/state.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chiddify background
+Nice=10

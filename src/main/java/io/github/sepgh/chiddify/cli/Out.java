@@ -8,8 +8,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Prints results. Colours are the terminal's own 16, and only for a terminal. */
 final class Out {
@@ -69,6 +71,18 @@ final class Out {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /** Like {@link #agrees(String, InputStream)}, but the answer is no when it takes too long. */
+    boolean agrees(String question, InputStream in, int seconds) {
+        AtomicBoolean yes = new AtomicBoolean();
+        Thread asking = Thread.ofPlatform().daemon().start(() -> yes.set(agrees(question, in)));
+        try {
+            asking.join(Duration.ofSeconds(seconds));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return yes.get();
     }
 
     boolean terminal() {

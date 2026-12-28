@@ -40,6 +40,11 @@ public record Paths(Path config, Path state, Path cache, Path runtime) {
         return cache.resolve("update");
     }
 
+    /** What the last look for a new version of chiddify found. */
+    public Path newsFile() {
+        return state.resolve("news.json");
+    }
+
     public Path lockFile() {
         return state.resolve("lock");
     }
