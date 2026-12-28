@@ -3,11 +3,27 @@ package io.github.sepgh.chiddify.ui;
 import dev.tamboui.layout.Rect;
 
 /** Asks whether the network still works with TUN. No answer means no. */
-record Trial(App app, long end) implements Overlay {
+final class Trial implements Overlay {
     static final int SECONDS = 15;
+    private static final long PAUSE = 700;
 
-    Trial(App app) {
-        this(app, System.currentTimeMillis() + SECONDS * 1000L);
+    private final App app;
+    private final Overlay below;
+    private final long end = System.currentTimeMillis() + SECONDS * 1000L;
+    private long quiet;
+
+    /**
+     * @param below what was open, and comes back after the answer; or null
+     * @param typing whether the user was typing something else. Then a key only counts after a pause.
+     */
+    Trial(App app, Overlay below, boolean typing) {
+        this.app = app;
+        this.below = below;
+        this.quiet = typing ? System.currentTimeMillis() + PAUSE : 0;
+    }
+
+    Overlay below() {
+        return below;
     }
 
     @Override
@@ -21,13 +37,18 @@ record Trial(App app, long end) implements Overlay {
         long left = Math.max((end - System.currentTimeMillis() + 999) / 1000, 0);
         canvas.text(box.x() + 2, box.y() + 3, width, "Without an answer it goes off in " + left + " s.", canvas.look().secondary());
         int x = canvas.text(box.x() + 2, box.y() + 5, 20, "[ y keep it ]", canvas.look().good());
-        canvas.onClick(new Rect(box.x() + 2, box.y() + 5, 13, 1), () -> key("y"));
+        canvas.onClick(new Rect(box.x() + 2, box.y() + 5, 13, 1), () -> app.endTrial(true));
         canvas.text(x + 2, box.y() + 5, 20, "[ n turn it off ]", canvas.look().plain());
-        canvas.onClick(new Rect(x + 2, box.y() + 5, 17, 1), () -> key("n"));
+        canvas.onClick(new Rect(x + 2, box.y() + 5, 17, 1), () -> app.endTrial(false));
     }
 
     @Override
     public void key(String key) {
+        long now = System.currentTimeMillis();
+        if (now < quiet) {
+            quiet = now + PAUSE;
+            return;
+        }
         if (key.equals("y")) {
             app.endTrial(true);
         } else if (key.equals("n") || key.equals("Esc") || key.equals("q")) {

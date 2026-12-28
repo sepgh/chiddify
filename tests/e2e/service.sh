@@ -62,7 +62,7 @@ check "it cannot get more" "0000000000001000" "$(sed -n 's/^CapBnd:\t//p' "/proc
 check "traffic" "exit=A" "$(proxied)"
 check "no TUN yet" "no answer" "$(direct 3)"
 check "restart without a password" "Connected" "$(chiddify restart 2>&1)"
-check "another unit is refused" "code 1" "$(systemctl --no-ask-password start chiddify-undo.service >/dev/null 2>&1; echo "code $(($? > 0))")"
+check "another unit is refused" "code 1" "$(systemctl --no-ask-password start chiddify-boot.service >/dev/null 2>&1; echo "code $(($? > 0))")"
 check "still connected" "exit=A" "$(proxied)"
 check "logs" "code 0" "$(chiddify logs >/dev/null; echo "code $?")"
 check "doctor" "system service, connected" "$(chiddify doctor)"
@@ -97,7 +97,9 @@ check "nothing is left after disconnecting" "0 rules, 0 interfaces" "$(leftovers
 check "turn it off" "TUN is off" "$(chiddify tun off)"
 
 echo "== nobody confirms"
-chiddify up >/dev/null
+chiddify tun on --yes >/dev/null 2>&1
+# TUN was confirmed before, which must not bring it back.
+chiddify down >/dev/null
 python3 -I - <<'PY'
 import os, pty, time
 child, terminal = pty.fork()
@@ -116,6 +118,13 @@ until_true 15 bash -c 'chiddify status'
 check "TUN went off by itself" "0 rules, 0 interfaces" "$(leftovers)"
 check "the proxy goes on" "exit=B" "$(proxied)"
 check "TUN is not remembered" "off" "$(chiddify service status | grep TUN)"
+
+echo "== a mistake in the settings"
+chiddify tun on --yes >/dev/null 2>&1
+echo "nonsense = 1" >"$HOME/.config/chiddify/settings.conf"
+check "TUN off reports it" "nonsense" "$(chiddify tun off 2>&1)"
+check "and the network is free" "0 rules, 0 interfaces" "$(leftovers)"
+rm "$HOME/.config/chiddify/settings.conf"
 
 echo "== boot"
 chiddify down >/dev/null

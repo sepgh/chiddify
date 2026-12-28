@@ -56,7 +56,8 @@ tunnel, and `chiddify doctor` names it. Turn the other one off first. In proxy m
 - It needs polkit, which most systems have: the package is `polkitd` in Debian and `polkit` in Fedora.
 - Removing chiddify's package removes the service. An update keeps it.
 - Versions before 0.3.0 do not know the service. Before `chiddify update --rollback` to one of them, run
-  `chiddify service uninstall`.
+  `chiddify service uninstall`, and remove the lines `ipv6`, `at_boot`, `auto_update` and `check_updates` from
+  your settings file.
 
 These are its files: `chiddify.service`, `chiddify-boot.service`, `chiddify-undo.service` and
 `chiddify-undo.timer` in `/etc/systemd/system`, and `/etc/polkit-1/rules.d/50-chiddify.rules`.

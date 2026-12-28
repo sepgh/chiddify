@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -32,6 +33,9 @@ import java.util.function.Supplier;
  */
 public final class CoreService {
     private static final Duration START = Duration.ofSeconds(20);
+
+    /** The file lock is for other processes. Two threads of this one would get an exception from it. */
+    private static final ReentrantLock THREADS = new ReentrantLock();
 
     private final Path binary;
     private final Paths paths;
@@ -61,6 +65,7 @@ public final class CoreService {
 
     /** Starting and stopping, one chiddify at a time. Not to be nested. */
     public <T> T exclusively(Supplier<T> action) {
+        THREADS.lock();
         try {
             SafeFiles.directory(paths.core());
             try (FileChannel channel = FileChannel.open(paths.core().resolve("lock"), StandardOpenOption.CREATE,
@@ -69,6 +74,8 @@ public final class CoreService {
             }
         } catch (IOException e) {
             throw new Failure("cannot use " + paths.core() + ": " + e.getMessage());
+        } finally {
+            THREADS.unlock();
         }
     }
 
@@ -243,10 +250,9 @@ public final class CoreService {
         }
     }
 
-    /** Turns TUN off after a while, also when this program or its terminal is gone by then. */
+    /** Turns TUN off after a while, also when this program or its terminal is gone by then. Again, it waits anew. */
     public void startUndo() {
-        stopUndo();
-        Finished started = systemctl("start", SystemService.UNDO);
+        Finished started = systemctl("restart", SystemService.UNDO);
         if (started.exitCode() != 0) {
             throw new Failure("systemd could not start the timer that turns TUN off again: " + Text.name(started.output()));
         }
@@ -256,10 +262,17 @@ public final class CoreService {
     public boolean stopUndo() {
         boolean waiting = systemctl("is-active", SystemService.UNDO).exitCode() == 0;
         Finished stopped = systemctl("stop", SystemService.UNDO);
-        if (stopped.exitCode() != 0) {
+        // 5 is "not loaded".
+        if (stopped.exitCode() != 0 && stopped.exitCode() != 5) {
             throw new Failure("systemd could not stop the timer that turns TUN off: " + Text.name(stopped.output()));
         }
         return waiting;
+    }
+
+    /** Also when it is already at work. */
+    public void endUndo() {
+        stopUndo();
+        systemctl("stop", SystemService.UNDOING);
     }
 
     private Finished systemctl(String... arguments) {

@@ -24,6 +24,7 @@ class SystemServiceTest {
     @Test
     void theCoreRunsAsTheUserWithOneRight() {
         Map<Path, String> files = new SystemService("ann", paths("/home/ann")).files();
+        assertEquals(Path.of("/etc/systemd/system/chiddify.service"), files.keySet().stream().toList().getLast());
         String unit = files.get(Path.of("/etc/systemd/system/chiddify.service"));
         for (String line : List.of("User=ann", "CapabilityBoundingSet=CAP_NET_ADMIN", "NoNewPrivileges=yes",
                 "WorkingDirectory=/home/ann/.local/state/chiddify/core")) {
@@ -36,7 +37,7 @@ class SystemServiceTest {
             assertFalse(file.getValue().contains("%"), file.getKey().toString());
         }
         String rule = files.get(Path.of("/etc/polkit-1/rules.d/50-chiddify.rules"));
-        assertTrue(rule.contains("subject.user == \"ann\"") && rule.contains("[\"chiddify.service\", \"chiddify-undo.timer\"]"));
+        assertTrue(rule.contains("subject.user == \"ann\"") && rule.contains("[\"chiddify.service\", \"chiddify-undo.timer\", \"chiddify-undo.service\"]"));
     }
 
     @Test

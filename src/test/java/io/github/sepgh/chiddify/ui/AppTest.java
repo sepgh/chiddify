@@ -542,11 +542,35 @@ class AppTest {
         assertFalse(draw(80, 24).contains("Does your network"));
     }
 
+    /** The question appears whenever the core is ready, also in the middle of a link that somebody types. */
+    @Test
+    void tunDoesNotTakeAnAnswerFromSomebodyWhoIsTyping() {
+        List<String> done = new ArrayList<>();
+        actions = new Actions(env) {
+            @Override
+            public void keepTun() {
+                done.add("keep");
+            }
+        };
+        open();
+        demo();
+        keys("a", "v", "l");
+        app.open(new Trial(app, app.overlay(), true));
+        keys("y", "n");
+        String top = draw(80, 24).lines().findFirst().orElseThrow();
+        app.click(top.indexOf("3 "), 0);
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("Does your network"), screen);
+        app.endTrial(true);
+        assertEquals(List.of("keep"), done);
+        assertTrue(draw(80, 24).contains("vl"));
+    }
+
     @Test
     void tunWithoutItsServiceOffersToInstallIt() {
         demo();
         keys("T");
-        assertTrue(draw(80, 24).contains("needs a system service"));
+        assertTrue(draw(80, 24).contains("needs chiddify's system service"));
         keys("y");
         assertEquals(new App.Aside.Command(List.of("service", "install")), app.takeAside().orElseThrow());
         // The installation did not work, so TUN does not start.

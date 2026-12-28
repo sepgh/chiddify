@@ -8,11 +8,12 @@ TUN mode: the traffic of every program goes through chiddify.
   works, it goes off again by itself, also when an SSH session was cut off.
 - An optional system service, which TUN needs: `chiddify service install`. The connection then stays after logout,
   and starts with the computer when you set `at_boot = yes`. The core still runs as you, not as root.
-- Subscriptions are updated in the background, as often as the provider asks for, or once a day. A connection
+- Subscriptions are updated in the background, as often as the provider asks for, or every 12 hours. A connection
   is not interrupted. `auto_update = no` turns this off.
 - chiddify looks once a day for a new version of itself and tells you. It never installs one by itself.
   `check_updates = no` turns this off.
-- Before `chiddify update --rollback` to an older version, run `chiddify service uninstall`.
+- Before `chiddify update --rollback` to an older version, run `chiddify service uninstall`, and remove the lines
+  `ipv6`, `at_boot`, `auto_update` and `check_updates` from the settings file if you use them.
 
 ## 0.2.1
 

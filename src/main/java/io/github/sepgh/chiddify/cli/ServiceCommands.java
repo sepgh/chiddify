@@ -2,6 +2,7 @@ package io.github.sepgh.chiddify.cli;
 
 import io.github.sepgh.chiddify.Failure;
 import io.github.sepgh.chiddify.app.Actions;
+import io.github.sepgh.chiddify.core.CoreService;
 import io.github.sepgh.chiddify.core.SystemService;
 import io.github.sepgh.chiddify.store.Paths;
 import java.io.InputStream;
@@ -47,11 +48,20 @@ final class ServiceCommands {
     }
 
     private void install() {
+        if (Elevated.root()) {
+            throw new Failure("run this as the user who will use chiddify, without sudo; it asks for the password itself");
+        }
         Paths paths = actions.paths();
         // Finds names that do not work before anybody types a password.
         new SystemService(System.getProperty("user.name"), paths);
-        boolean connected = moving(() -> Elevated.run(out, "service install", "Try again.",
-                List.of(AS_ROOT, "install", paths.state().toString(), paths.config().toString())));
+        CoreService old = actions.service(false);
+        boolean connected = old.exists();
+        Elevated.run(out, "service install", "Try again.",
+                List.of(AS_ROOT, "install", paths.state().toString(), paths.config().toString()));
+        // The connection goes on until here, so nothing is lost when nobody types the password.
+        if (connected) {
+            actions.moveFrom(old);
+        }
         out.line(out.paint(Out.SUCCESS, "The system service is installed.") + (connected ? " You are connected through it." : ""));
         out.line("Its connection stays when you log out. For TUN: chiddify tun on");
     }
@@ -61,22 +71,14 @@ final class ServiceCommands {
             out.line("The system service is not installed.");
             return;
         }
+        boolean connected = actions.service(false).exists();
+        // This ends the connection, after the password.
+        Elevated.run(out, "service uninstall", "Try again.", List.of(AS_ROOT, "uninstall"));
         actions.tunOff();
-        moving(() -> Elevated.run(out, "service uninstall", "Try again.", List.of(AS_ROOT, "uninstall")));
-        out.line("The system service is gone. Your servers and settings are still here.");
-    }
-
-    /** The old kind of service must not go on beside the new one. @return whether there is a connection */
-    private boolean moving(Runnable change) {
-        boolean connected = actions.down();
-        try {
-            change.run();
-        } finally {
-            if (connected) {
-                actions.up();
-            }
+        if (connected) {
+            actions.up();
         }
-        return connected;
+        out.line("The system service is gone. Your servers and settings are still here.");
     }
 
     int asRoot(List<String> what) {

@@ -131,11 +131,12 @@ public class Actions {
     /** @return the new connection, or empty when there was one already */
     public Optional<Running> up() {
         CoreService service = service(true);
-        State state = state();
-        Settings settings = settings();
         startTimer();
-        return Optional.ofNullable(service.exclusively(() -> service.running().isPresent() ? null
-                : service.start(state, settings, tun(service, state))));
+        // The state is read behind the lock everywhere here: another chiddify may just be changing it.
+        return Optional.ofNullable(service.exclusively(() -> {
+            State state = state();
+            return service.running().isPresent() ? null : service.start(state, settings(), tun(service, state));
+        }));
     }
 
     /** Every session starts the timer for updates in the background. This is for the one that installed chiddify. */
@@ -157,7 +158,7 @@ public class Actions {
             boolean exists = service.exists();
             if (service.system()) {
                 // It would connect again.
-                service.stopUndo();
+                service.endUndo();
             }
             service.stop();
             return exists;
@@ -167,14 +168,23 @@ public class Actions {
     /** @return the state that the new connection uses */
     public State restart() {
         CoreService service = service(true);
-        State state = state();
-        Settings settings = settings();
-        service.exclusively(() -> {
+        return service.exclusively(() -> {
+            State state = state();
+            Settings settings = settings();
             boolean tun = tun(service, state);
             service.stop();
-            return service.start(state, settings, tun);
+            service.start(state, settings, tun);
+            return state;
         });
-        return state;
+    }
+
+    /** Goes on with the connection of another kind of service, after the system service was installed or removed. */
+    public void moveFrom(CoreService old) {
+        old.exclusively(() -> {
+            old.stop();
+            return null;
+        });
+        up();
     }
 
     // TUN
@@ -194,22 +204,26 @@ public class Actions {
      */
     public Running tryTun() {
         CoreService service = service(true);
-        State state = state();
-        Settings settings = settings();
         if (!service.system()) {
             throw new Failure("TUN needs the system service; install it with: chiddify service install");
         }
         return service.exclusively(() -> {
-            boolean connected = service.running().isPresent();
+            Settings settings = settings();
+            boolean connected = service.exists();
+            // The system connects again when it ends the trial, and that must not be with TUN.
+            State state = store.update(s -> s.withTun(false));
             service.startUndo();
             try {
                 service.stop();
-                return service.start(state, settings, true);
+                Running now = service.start(state, settings, true);
+                // The time to answer starts here.
+                service.startUndo();
+                return now;
             } catch (Failure e) {
-                service.stopUndo();
                 if (connected) {
                     service.start(state, settings, false);
                 }
+                service.stopUndo();
                 throw e;
             }
         });
@@ -219,25 +233,45 @@ public class Actions {
     public void keepTun() {
         CoreService service = service(false);
         service.exclusively(() -> {
-            if (!service.stopUndo() || service.running().filter(Running::tun).isEmpty()) {
+            boolean inTime = service.running().filter(Running::tun).isPresent();
+            if (inTime) {
+                store.update(s -> s.withTun(true));
+                // Last, so that TUN also goes off when something above fails.
+                inTime = service.stopUndo();
+            }
+            if (!inTime) {
+                store.update(s -> s.withTun(false));
                 throw new Failure("the answer came too late; TUN is off again");
             }
-            return store.update(s -> s.withTun(true));
+            return null;
         });
     }
 
     /** @return whether there is a connection, which has no TUN now */
     public boolean tunOff() {
-        store.update(s -> s.withTun(false));
         CoreService service = service(false);
-        if (service.system()) {
-            service.stopUndo();
+        return service.exclusively(() -> {
+            State state = store.update(s -> s.withTun(false));
+            boolean connected = service.exists();
+            if (service.system()) {
+                if (connected && mayHaveTun(service)) {
+                    // The network comes first. A mistake in the settings only shows after that.
+                    service.stop();
+                    service(true).start(state, settings(), false);
+                }
+                // Last: until here, the system turns TUN off when this program cannot.
+                service.stopUndo();
+            }
+            return connected;
+        });
+    }
+
+    private static boolean mayHaveTun(CoreService service) {
+        try {
+            return service.running().map(Running::tun).orElse(true);
+        } catch (Failure e) {
+            return true;
         }
-        Optional<Running> running = running();
-        if (running.filter(Running::tun).isPresent()) {
-            restart();
-        }
-        return running.isPresent();
     }
 
     /** Other programs that take all traffic, by the names of their network interfaces. Two of them get in each other's way. */
