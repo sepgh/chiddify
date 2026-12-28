@@ -40,7 +40,7 @@ you agree. `chiddify update --rollback` returns to the version before.
 
 ## Screenshots
 
-chiddify 0.2.0 in cui-linux, with demo servers. It uses the colours of your terminal.
+chiddify in cui-linux, with demo servers. It uses the colours of your terminal.
 
 | | |
 |---|---|
@@ -50,7 +50,7 @@ chiddify 0.2.0 in cui-linux, with demo servers. It uses the colours of your term
 | ![Settings](docs/screenshots/settings.png) Settings | ![Help, on every screen](docs/screenshots/help.png) Help, on every screen |
 | ![The first start](docs/screenshots/welcome.png) The first start | ![Adding a subscription](docs/screenshots/add.png) Adding a subscription |
 | ![On the cui-linux home screen](docs/screenshots/home.png) On the cui-linux home screen | ![The same with commands](docs/screenshots/connect.png) The same with commands |
-| ![Self-check and updates](docs/screenshots/update.png) Self-check and updates | |
+| ![Self-check and updates](docs/screenshots/update.png) Self-check and updates | ![TUN: goes off by itself when the network stops working](docs/screenshots/tun.png) TUN: goes off by itself when the network stops working |
 
 ## Documentation
 
