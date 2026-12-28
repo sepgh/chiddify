@@ -147,6 +147,8 @@ check "at boot" "exit=B" "$(proxied)"
 
 echo "== updates in the background"
 check "the timer" "active" "$(systemctl --user is-active chiddify-background.timer)"
+# The timer may start a run at any moment now. "systemctl start" would only join that one, which has read the old state.
+systemctl --user stop chiddify-background.timer chiddify-background.service
 python3 - <<'PY'
 import json, pathlib
 file = pathlib.Path.home() / ".local/state/chiddify/state.json"
