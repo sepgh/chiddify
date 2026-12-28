@@ -81,7 +81,13 @@ final class Commands {
             case "update" -> updates().update(new Arguments(command, rest,
                     Set.of(JSON, "--check", "--rollback", "--yes"), Set.of()));
             case UpdateCommand.AS_ROOT -> updates().asRoot(rest);
-            case "tun" -> new ServiceCommands(env, actions, in, out).tun(rest);
+            case "tun" -> {
+                int code = new ServiceCommands(env, actions, in, out).tun(rest);
+                if (actions.runningIfKnown().isPresent()) {
+                    lists(false);
+                }
+                yield code;
+            }
             case "service" -> new ServiceCommands(env, actions, in, out).service(rest);
             case ServiceCommands.AS_ROOT -> new ServiceCommands(env, actions, in, out).asRoot(rest);
             case "background" -> background(new Arguments(command, rest, Set.of(), Set.of()));
@@ -321,7 +327,7 @@ final class Commands {
         String before = actions.json(server);
         Path file = null;
         try {
-            file = SafeFiles.temporary(actions.paths().core(), before);
+            file = SafeFiles.temporary(actions.paths().runtime().resolve("edit"), before);
             while (true) {
                 if (Editor.open(env, file) == Editor.MISSING) {
                     throw new Failure("there is no editor; set EDITOR to the one you want");

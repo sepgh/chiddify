@@ -154,6 +154,7 @@ public final class CoreService {
         Lists lists = new Lists(paths.lists());
         try {
             lists.prepare(settings.rules());
+            lists.sweep(settings.rules());
         } catch (IOException e) {
             throw new Failure("cannot write to " + paths.lists() + ": " + e.getMessage());
         }

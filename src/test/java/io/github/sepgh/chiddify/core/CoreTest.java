@@ -329,18 +329,19 @@ class CoreTest {
 
     @Test
     void listsAndFragments() {
-        Settings own = settings.withRules(List.of(Rule.parse("block ads"), Rule.parse("direct country br")));
+        Settings own = settings.withRules(List.of(Rule.parse("block ads"), Rule.parse("direct country cn")));
         Map<String, Object> config = CoreConfig.build(state, own, Endpoint.create(), Path.of("/x"), false, new Lists(Path.of("/l")));
         Map<String, Object> route = Json.asMap(config.get("route"));
-        assertEquals(List.of("/l/geosite-category-ads-all.srs", "/l/geosite-br.srs", "/l/geoip-br.srs"),
+        assertEquals(List.of("/l/geosite-category-ads-all.srs", "/l/geosite-cn.srs", "/l/geoip-cn.srs"),
                 Json.maps(route, "rule_set").stream().map(r -> r.get("path")).toList());
         String text = Json.write(route);
         assertTrue(text.contains("{\"rule_set\":[\"geosite-category-ads-all\"],\"action\":\"reject\"}"), text);
-        assertTrue(text.contains("{\"domain_suffix\":[\".br\"],\"rule_set\":[\"geosite-br\"],\"outbound\":\"direct\"}"), text);
-        assertTrue(text.contains("{\"rule_set\":[\"geoip-br\"],\"outbound\":\"direct\"}"), text);
+        assertTrue(text.contains("{\"domain_suffix\":[\".cn\"],\"outbound\":\"direct\"}"), text);
+        assertTrue(text.contains("{\"rule_set\":[\"geosite-cn\"],\"outbound\":\"direct\"}"), text);
+        assertTrue(text.contains("{\"rule_set\":[\"geoip-cn\"],\"outbound\":\"direct\"}"), text);
         String dns = Json.write(config.get("dns"));
         assertFalse(dns.contains("geoip"), dns);
-        assertTrue(dns.contains("geosite-br"), dns);
+        assertTrue(dns.contains("geosite-cn"), dns);
         // A core that only tests starts without any list.
         assertNull(Json.asMap(CoreConfig.build(state, own, Endpoint.create(), null, false, null).get("route")).get("rule_set"));
     }

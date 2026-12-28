@@ -144,7 +144,7 @@ final class ServersScreen implements Screen {
                     })));
             all.add(new Action("Q", "", "Show this server as a QR code", () -> app.work(App.PROFILES, "Making the code", () -> {
                 List<String> code = Qr.lines(link(server)).orElseThrow(() -> new Failure("The link is too long for a QR code"));
-                app.jobs().post(() -> app.open(new QrCode(app, server.name(), code)));
+                app.jobs().post(() -> app.openLater(new QrCode(app, server.name(), code)));
                 return null;
             })));
             all.add(new Action("e", "", "Change this server in your editor",

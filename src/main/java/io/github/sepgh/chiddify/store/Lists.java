@@ -26,8 +26,10 @@ public record Lists(Path directory) {
     private static final String ADDRESSES = "geoip-";
     private static final String HIDDIFY = "https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set/";
     private static final String SAGERNET = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/";
-    /** There is no list of sites for the others, only one of addresses. */
-    private static final List<String> COUNTRIES_WITH_SITES = List.of("af", "br", "cn", "id", "ir", "ru", "tr");
+    /** The project has files for a few more, but those are copies of another country's list. */
+    private static final List<String> COUNTRIES_WITH_SITES = List.of("cn", "ir", "ru");
+    /** Tiny or empty places that the list of addresses does not know. */
+    private static final List<String> WITHOUT_ADDRESSES = List.of("bv", "cc", "cx", "eh", "gs", "hm", "pn", "sh", "sj", "tf", "um");
     private static final byte[] MARK = {'S', 'R', 'S'};
     /** The newest format that the core reads. */
     private static final int NEWEST = 4;
@@ -54,8 +56,12 @@ public record Lists(Path directory) {
 
     /** The lists of addresses that a rule needs. */
     public static List<String> addresses(Rule rule) {
-        return rule.kind().equals("country") || List.of("malware", "phishing").contains(rule.value()) && rule.kind().equals("list")
-                ? List.of(ADDRESSES + rule.value()) : List.of();
+        boolean known = switch (rule.kind()) {
+            case "country" -> !WITHOUT_ADDRESSES.contains(rule.value());
+            case "list" -> List.of("malware", "phishing").contains(rule.value());
+            default -> false;
+        };
+        return known ? List.of(ADDRESSES + rule.value()) : List.of();
     }
 
     /** All that these rules need, each one once. */
@@ -135,7 +141,7 @@ public record Lists(Path directory) {
         }
     }
 
-    /** Deletes the lists that no rule needs any more. */
+    /** Deletes the lists that no rule needs any more. Only for a core that is about to start: a running one needs its own. */
     public void sweep(List<Rule> rules) throws IOException {
         Set<String> needed = needed(rules);
         if (Files.isDirectory(directory)) {

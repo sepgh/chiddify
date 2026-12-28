@@ -648,4 +648,21 @@ class AppTest {
         assertThrows(Failure.class, () -> real.edited(again, "{}"));
         assertThrows(Failure.class, () -> real.edited(again, real.json(again).replace("4444", "\"x\"")));
     }
+
+    /** The core does not start when a server connects through one that is not there. */
+    @Test
+    void aServerThatOthersConnectThrough() {
+        Actions real = app.actions();
+        String one = "{\"type\":\"trojan\",\"server\":\"example.com\",\"password\":\"pw\",\"tls\":{\"enabled\":true},";
+        real.add((Input.Entries) Actions.read("{\"outbounds\":[" + one + "\"tag\":\"A\",\"server_port\":443}," + one
+                + "\"tag\":\"B\",\"server_port\":444,\"detour\":\"A\"}]}"), null);
+        Server a = real.state().active().stream().filter(s -> s.name().equals("A")).findFirst().orElseThrow();
+        Server fresh = real.edited(a, real.json(a).replace("443", "445"));
+        Server b = real.state().active().stream().filter(s -> s.name().equals("B")).findFirst().orElseThrow();
+        assertEquals(fresh.id(), b.detour());
+        assertThrows(Failure.class, () -> real.delete(fresh));
+        real.delete(b);
+        real.delete(fresh);
+        assertEquals(List.of(), real.state().active());
+    }
 }

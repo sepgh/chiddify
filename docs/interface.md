@@ -61,9 +61,10 @@ a comment cannot follow a rule on the same line.
 
 - Ready-made lists come from [hiddify-geo](https://github.com/hiddify/hiddify-geo) and
   [sing-geoip](https://github.com/SagerNet/sing-geoip) on GitHub. chiddify downloads one when a rule needs it, through
-  your server, and again every week. Until the first download has worked, the rule does nothing.
+  your server, and again every week. Without a connection it waits. Until the first download has worked,
+  the list is empty.
 - `country` is for sites that end in the country's letters, and for addresses in that country. For
-  some countries there is also a list of sites. A program that uses the proxy gives chiddify only a name, so the
+  a few countries there is also a list of sites. A program that uses the proxy gives chiddify only a name, so the
   addresses mostly count in [TUN mode](tun.md).
 - Names of sites that are `direct` are also looked up directly, not through the server.
 - `ip` rules are for programs that connect to an address. When a program asks for a name, the name counts.

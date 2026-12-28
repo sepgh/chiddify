@@ -91,7 +91,8 @@ public record Rule(boolean on, String action, String kind, String value) {
                 return name;
             }
             case "country" -> {
-                String code = value.toLowerCase(Locale.ROOT);
+                // Its official letters are gb, and nobody uses them.
+                String code = value.equalsIgnoreCase("uk") ? "gb" : value.toLowerCase(Locale.ROOT);
                 if (!List.of(Locale.getISOCountries()).contains(code.toUpperCase(Locale.ROOT))) {
                     throw new IllegalArgumentException("a country has two letters, such as de for Germany");
                 }
@@ -130,6 +131,11 @@ public record Rule(boolean on, String action, String kind, String value) {
         }
     }
 
+    /** What the names of a country's sites end in. */
+    public List<String> endings() {
+        return value.equals("gb") ? List.of(".uk", ".gb") : List.of("." + value);
+    }
+
     /** Whether this needs a list that chiddify downloads. */
     public boolean listed() {
         return kind.equals("list") || kind.equals("country");
@@ -147,7 +153,7 @@ public record Rule(boolean on, String action, String kind, String value) {
                 String[] parts = value.split("-", 2);
                 yield port >= Integer.parseInt(parts[0]) && port <= Integer.parseInt(parts[parts.length - 1]);
             }
-            case "country" -> name.endsWith("." + value);
+            case "country" -> endings().stream().anyMatch(name::endsWith);
             default -> false;
         };
     }

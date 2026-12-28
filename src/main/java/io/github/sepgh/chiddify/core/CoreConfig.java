@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
 
 /** Writes the core's configuration. */
 public final class CoreConfig {
@@ -126,13 +125,13 @@ public final class CoreConfig {
         result.addAll(List.of(Json.object("clash_mode", "Direct", "server", "direct-dns"),
                 Json.object("clash_mode", "Global", "server", "remote-dns")));
         own.stream().filter(Rule::on).forEach(r -> {
-            // A list of addresses says nothing about a name.
-            Map<String, Object> rule = r.listed() ? names(r) : match(r);
-            if (!r.listed() && !List.of("domain", "suffix", "keyword").contains(r.kind())) {
-                return;
-            }
-            rule.put("server", r.action().equals("direct") ? "direct-dns" : "remote-dns");
-            result.add(rule);
+            // An address or a list of them says nothing about a name.
+            List<Map<String, Object>> names = r.listed() ? names(r)
+                    : List.of("domain", "suffix", "keyword").contains(r.kind()) ? List.of(match(r)) : List.of();
+            names.forEach(rule -> {
+                rule.put("server", r.action().equals("direct") ? "direct-dns" : "remote-dns");
+                result.add(rule);
+            });
         });
         return result;
     }
@@ -163,39 +162,38 @@ public final class CoreConfig {
     }
 
     private static List<Object> route(Rule rule) {
+        if (!rule.listed()) {
+            return route(rule, match(rule));
+        }
         List<Object> result = new ArrayList<>();
-        if (rule.listed()) {
-            result.addAll(route(rule, () -> names(rule)));
-            List<String> addresses = Lists.addresses(rule);
-            if (!addresses.isEmpty()) {
-                result.addAll(route(rule, () -> Json.object("rule_set", addresses)));
-            }
-        } else {
-            result.addAll(route(rule, () -> match(rule)));
+        names(rule).forEach(match -> result.addAll(route(rule, match)));
+        List<String> addresses = Lists.addresses(rule);
+        if (!addresses.isEmpty()) {
+            result.addAll(route(rule, Json.object("rule_set", addresses)));
         }
         return result;
     }
 
-    /** What a ready-made list knows by name. */
-    private static Map<String, Object> names(Rule rule) {
-        Map<String, Object> match = Json.object();
+    /** What a ready-made list knows by name. Each part counts alone, also while the other one is still empty. */
+    private static List<Map<String, Object>> names(Rule rule) {
+        List<Map<String, Object>> all = new ArrayList<>();
         if (rule.kind().equals("country")) {
-            match.put("domain_suffix", List.of("." + rule.value()));
+            all.add(Json.object("domain_suffix", rule.endings()));
         }
         if (!Lists.sites(rule).isEmpty()) {
-            match.put("rule_set", Lists.sites(rule));
+            all.add(Json.object("rule_set", Lists.sites(rule)));
         }
-        return match;
+        return all;
     }
 
-    private static List<Object> route(Rule rule, Supplier<Map<String, Object>> match) {
-        Map<String, Object> last = match.get();
+    private static List<Object> route(Rule rule, Map<String, Object> match) {
+        Map<String, Object> last = new LinkedHashMap<>(match);
         switch (rule.action()) {
             case "proxy" -> last.put("outbound", SELECT);
             case "block" -> last.put("action", "reject");
             default -> {
                 last.put("outbound", "direct");
-                Map<String, Object> resolve = match.get();
+                Map<String, Object> resolve = new LinkedHashMap<>(match);
                 resolve.put("action", "resolve");
                 resolve.put("server", "direct-dns");
                 return List.of(resolve, last);

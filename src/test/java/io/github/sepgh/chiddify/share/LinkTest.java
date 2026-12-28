@@ -49,6 +49,7 @@ class LinkTest {
                 "anytls://pw@example.com:443?sni=a.example&fp=chrome&insecure=1#13",
                 "socks5://user:pa%3Ass@example.com:1080#14",
                 start + "security=none&type=kcp&headerType=none#15",
+                start + "security=none&type=tcp&packetEncoding=none#16",
                 vmess);
         List<Server> servers = read(String.join("\n", links));
         assertEquals(links.size(), servers.size());

@@ -296,7 +296,8 @@ public class Actions {
     // Ready-made lists
 
     /**
-     * Downloads the lists that rules need, through the connection when there is one. The core reads them at once.
+     * Downloads the lists that rules need, through the connection. The core reads them at once. Without a connection
+     * this does nothing: the user may not want the site to see their own address.
      *
      * @param old also those that are more than a week old
      * @return how many are new
@@ -306,19 +307,17 @@ public class Actions {
         Lists lists = new Lists(paths.lists());
         List<String> due = lists.due(rules, old);
         InetSocketAddress via = due.isEmpty() ? null : proxy();
+        if (via == null) {
+            return 0;
+        }
         Failure problem = null;
         for (String name : due) {
             try {
                 lists.download(name, address -> new Fetcher().file(address, via));
             } catch (IOException e) {
-                problem = new Failure("the rule list " + name + " could not be loaded (" + e.getMessage().replace("the provider",
-                        "the site") + "). Its rule does nothing until that works; chiddify tries again every hour");
+                problem = new Failure("the rule list " + name + " could not be loaded (" + String.valueOf(e.getMessage()).replace("the provider",
+                        "the site") + "). Its rule does not work fully until then; chiddify tries again every hour");
             }
-        }
-        try {
-            lists.sweep(rules);
-        } catch (IOException e) {
-            // The files that are left over do no harm.
         }
         if (problem != null) {
             throw problem;
@@ -632,6 +631,7 @@ public class Actions {
             }
             if (at >= 0) {
                 all.set(at, fresh);
+                all.replaceAll(o -> old.id().equals(o.detour()) ? o.withDetour(fresh.id()) : o);
             } else {
                 all.add(fresh);
             }
@@ -647,6 +647,10 @@ public class Actions {
 
     /** Deletes a server that was added by hand. The next update would bring back one of a subscription. */
     public void delete(Server server) {
+        state().profiles().stream().flatMap(p -> p.servers().stream()).filter(s -> server.id().equals(s.detour())).findFirst()
+                .ifPresent(s -> {
+                    throw new Failure("\"" + s.name() + "\" connects through this server; delete that one first");
+                });
         change(LOCAL, p -> p.withServers(p.servers().stream().filter(s -> !s.id().equals(server.id())).toList()));
     }
 

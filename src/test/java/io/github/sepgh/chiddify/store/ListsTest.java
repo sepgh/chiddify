@@ -28,8 +28,12 @@ class ListsTest {
         assertEquals("https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-de.srs", Lists.address("geoip-de").toString());
         assertEquals("https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set/block/geoip-malware.srs",
                 Lists.address("geoip-malware").toString());
-        assertEquals("https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set/country/geosite-br.srs",
-                Lists.address("geosite-br").toString());
+        assertEquals("https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set/country/geosite-ru.srs",
+                Lists.address("geosite-ru").toString());
+        // Upstream has a file for this one, with the sites of another country.
+        assertEquals(Set.of("geoip-br"), Lists.needed(rules("direct country br")));
+        assertEquals(Set.of(), Lists.needed(rules("direct country sh")));
+        assertEquals(List.of(".uk", ".gb"), Rule.parse("direct country uk").endings());
         for (String wrong : List.of("block list nonsense", "direct country xx", "direct country germany", "direct country ../a")) {
             assertThrows(IllegalArgumentException.class, () -> Rule.parse(wrong), wrong);
         }

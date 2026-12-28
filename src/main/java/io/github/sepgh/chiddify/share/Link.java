@@ -45,7 +45,9 @@ public final class Link {
             }
         });
         if (type.equals("vless")) {
-            result.putIfAbsent("packet_encoding", "xudp");
+            // Nothing at all means xudp, and an empty text means none.
+            Object packets = outbound.containsKey("packet_encoding") ? outbound.get("packet_encoding") : "xudp";
+            result.put("packet_encoding", packets == null ? "xudp" : packets);
         }
         return result;
     }
@@ -61,6 +63,8 @@ public final class Link {
             case "vless" -> {
                 query.put("encryption", "none");
                 query.put("flow", text(o, "flow"));
+                query.put("packetEncoding", !o.containsKey("packet_encoding") || "xudp".equals(o.get("packet_encoding")) ? ""
+                        : text(o, "packet_encoding").isEmpty() ? "none" : text(o, "packet_encoding"));
                 carrier(o, query, "none");
                 yield "vless://" + encoded(text(o, "uuid")) + "@" + place + query(query) + name;
             }
