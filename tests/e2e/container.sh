@@ -45,7 +45,7 @@ for test in "$@"; do
 		# On a machine of their own, so that TUN does not take the servers' traffic.
 		podman run --name "$name-servers" "${common[@]}" "$image" bash -c "mkdir /work; cd /work; $unpack
 			address=\$(hostname --ip-address | cut -d' ' -f1)
-			exec python3 /src/tests/e2e/servers.py /given/xray usr/lib/chiddify/hiddify-core /work/servers \$address 0.0.0.0" >/dev/null
+			exec python3 /src/tests/e2e/servers.py /given/xray /work/usr/lib/chiddify/hiddify-core /work/servers \$address 0.0.0.0" >/dev/null
 		for _ in {1..60}; do
 			ready=$(podman logs "$name-servers" 2>&1 | sed -n 's#^ready.*http://\([^:]*\):.*#\1#p' || true)
 			[[ -z $ready ]] || break
