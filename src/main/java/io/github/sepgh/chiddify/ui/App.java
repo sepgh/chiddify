@@ -380,8 +380,11 @@ final class App {
                     // The core reads them at once, so nobody has to wait for them.
                     jobs.post(this::loadLists);
                 }
+                Optional<String> names = kind.equals(CONNECTION) ? actions.namesProblem() : Optional.empty();
                 result = () -> {
-                    if (done != null) {
+                    if (names.isPresent()) {
+                        say("Careful: " + names.get(), look.warning(), NOTICE_TIME);
+                    } else if (done != null) {
                         notice(done);
                     }
                 };
@@ -499,6 +502,11 @@ final class App {
                 tunNext = true;
                 aside(new Aside.Command(List.of("service", "install")));
             }));
+        } else if (actions.serviceOutdated()) {
+            open(new Confirm(this, "TUN", "The system service is from an older version. Renew it now?", () -> {
+                tunNext = true;
+                aside(new Aside.Command(List.of("service", "install")));
+            }));
         } else {
             work(CONNECTION, "Turning TUN on", () -> {
                 Running now = actions.tryTun();
@@ -520,7 +528,7 @@ final class App {
     /** The user is back from a command that had the whole terminal. */
     void back() {
         reload();
-        if (tunNext && actions.service(false).system()) {
+        if (tunNext && actions.service(false).system() && !actions.serviceOutdated()) {
             toggleTun();
         }
         tunNext = false;

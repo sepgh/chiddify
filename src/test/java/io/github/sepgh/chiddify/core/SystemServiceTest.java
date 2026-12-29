@@ -38,6 +38,8 @@ class SystemServiceTest {
         }
         String rule = files.get(Path.of("/etc/polkit-1/rules.d/50-chiddify.rules"));
         assertTrue(rule.contains("subject.user == \"ann\"") && rule.contains("[\"chiddify.service\", \"chiddify-undo.timer\", \"chiddify-undo.service\"]"));
+        // Only the core may register a name server, not every program of this user.
+        assertTrue(rule.contains("&& subject.user == \"ann\" && subject.system_unit == \"chiddify.service\""), rule);
     }
 
     @Test

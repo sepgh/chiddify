@@ -192,6 +192,21 @@ public class Actions {
 
     // TUN
 
+    /** Whether the system service is there, as an older version of chiddify installed it. */
+    public boolean serviceOutdated() {
+        return service(false).system() && new SystemService(System.getProperty("user.name"), paths).outdated();
+    }
+
+    /** What is wrong with looking names up while TUN is on. */
+    public Optional<String> namesProblem() {
+        if (runningIfKnown().filter(Running::tun).isEmpty() || !CoreService.namesOutsideTunnel()) {
+            return Optional.empty();
+        }
+        return Optional.of("names are looked up outside the tunnel, so some sites may not open; " + (serviceOutdated()
+                ? "the system service is from an older version, renew it with: chiddify service install"
+                : "systemd-resolved did not accept the tunnel's name server"));
+    }
+
     /** Without its service, TUN must not quietly become a connection that most programs do not use. */
     private static boolean tun(CoreService service, State state) {
         if (state.tun() && !service.system()) {

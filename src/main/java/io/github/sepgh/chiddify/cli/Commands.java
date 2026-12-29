@@ -162,6 +162,7 @@ final class Commands {
         out.line("Proxy for HTTP and SOCKS5: 127.0.0.1:" + running.get().proxyPort());
         if (running.get().tun()) {
             out.line("TUN is on: the traffic of every program goes through chiddify.");
+            new ServiceCommands(env, actions, in, out).namesProblem();
         }
         lists(false);
         return 0;
@@ -176,6 +177,7 @@ final class Commands {
     private int restart(Arguments arguments) {
         arguments.none();
         out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(actions.restart()) + ".");
+        new ServiceCommands(env, actions, in, out).namesProblem();
         lists(false);
         return 0;
     }
@@ -671,6 +673,9 @@ final class Commands {
             if (actions.state().tun() && !system) {
                 throw new Failure("it is on, and its system service is gone; run: chiddify service install");
             }
+            actions.namesProblem().ifPresent(p -> {
+                throw new Failure(p);
+            });
             List<String> others = Actions.otherTunnels();
             return (actions.state().tun() ? "on" : "off") + (others.isEmpty() ? "" : "; another program has a tunnel: "
                     + String.join(", ", others));
