@@ -167,10 +167,14 @@ public record Settings(int port, boolean allowLan, String remoteDns, String dire
     }
 
     private static String address(String value) {
+        if (Dns.named(value).isPresent()) {
+            return value;
+        }
         if (value.matches("[0-9.]{7,15}") || value.matches("[0-9a-fA-F:]*:[0-9a-fA-F:.]*")) {
             return value;
         }
-        throw new IllegalArgumentException("expected an IP address");
+        throw new IllegalArgumentException("expected an IP address, or one of "
+                + String.join(", ", Dns.ALL.stream().map(Dns::id).toList()));
     }
 
     /** The core quietly tests with an address of its own when this one is not https. */

@@ -676,4 +676,27 @@ class AppTest {
         real.delete(fresh);
         assertEquals(List.of(), real.state().active());
     }
+
+    @Test
+    void choosesADnsProvider() {
+        keys("7");
+        for (int i = 0; i < 9; i++) {
+            keys("Down");
+        }
+        keys("Enter");
+        String screen = draw(80, 24);
+        assertTrue(screen.contains("DNS through the server") && screen.contains("Quad9") && screen.contains("now 1.1.1.1")
+                && !screen.contains("This computer's"), screen);
+        keys("Home", "Down", "Down", "Enter");
+        assertEquals("quad9", app.actions().settings().remoteDns());
+        // The cursor starts on what is set now, and the last line is for an address of one's own.
+        keys("Enter", "Enter");
+        assertEquals("quad9", app.actions().settings().remoteDns());
+        keys("Enter", "End", "Enter", "9", ".", "9", ".", "9", ".", "1", "0", "Enter");
+        assertEquals("9.9.9.10", app.actions().settings().remoteDns());
+        keys("Down", "Enter");
+        assertTrue(draw(80, 24).contains("This computer's"));
+        keys("Down", "Enter");
+        assertEquals("cloudflare", app.actions().settings().directDns());
+    }
 }

@@ -98,9 +98,11 @@ Run `chiddify restart` after a change.
     fragment = off
     # Only use signs that every font has, in the interface
     plain_icons = no
-    # Name server for traffic that goes through the server
+    # Name server for traffic that goes through the server: an address, or cloudflare, google, quad9, adguard
+    # or opendns. With a name, lookups are encrypted up to that provider.
     remote_dns = 1.1.1.1
-    # Name server for everything else: an address, or "system"
+    # Name server for everything else, also for the names of your servers: an address, one of the same names,
+    # or "system". These lookups are not encrypted, because many networks block that.
     direct_dns = system
     # What delay tests download. It must start with https://
     test_url = https://www.gstatic.com/generate_204

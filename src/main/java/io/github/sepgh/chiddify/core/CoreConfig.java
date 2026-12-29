@@ -5,6 +5,7 @@ import io.github.sepgh.chiddify.json.Json;
 import io.github.sepgh.chiddify.model.Rule;
 import io.github.sepgh.chiddify.model.Server;
 import io.github.sepgh.chiddify.model.State;
+import io.github.sepgh.chiddify.store.Dns;
 import io.github.sepgh.chiddify.store.Lists;
 import io.github.sepgh.chiddify.store.Settings;
 import java.io.IOException;
@@ -72,9 +73,9 @@ public final class CoreConfig {
 
         Map<String, Object> direct = settings.directDns().equals("system")
                 ? Json.object("type", "local", "tag", "direct-dns")
-                : Json.object("type", "udp", "tag", "direct-dns", "server", settings.directDns());
+                : Json.object("type", "udp", "tag", "direct-dns", "server", Dns.address(settings.directDns()));
         Map<String, Object> dns = Json.object("servers", List.of(direct,
-                Json.object("type", "tcp", "tag", "remote-dns", "server", settings.remoteDns(), "detour", SELECT),
+                remoteDns(settings.remoteDns()),
                 Json.object("type", "hosts", "tag", "no-names", "path", List.of("/dev/null"))),
                 "rules", dnsRules(settings, lists == null ? List.of() : settings.rules(), tun), "final", "remote-dns");
 
@@ -113,6 +114,13 @@ public final class CoreConfig {
         config.put("route", route);
         config.put("experimental", experimental);
         return config;
+    }
+
+    /** Encrypted when the provider is known, so that whoever runs the server cannot read or change the answers. */
+    private static Map<String, Object> remoteDns(String value) {
+        return Dns.named(value).map(dns -> Json.object("type", "https", "tag", "remote-dns", "server", dns.address(),
+                        "tls", Json.object("enabled", true, "server_name", dns.host()), "detour", SELECT))
+                .orElseGet(() -> Json.object("type", "tcp", "tag", "remote-dns", "server", value, "detour", SELECT));
     }
 
     /** The names of sites that are reached directly are looked up directly too. */

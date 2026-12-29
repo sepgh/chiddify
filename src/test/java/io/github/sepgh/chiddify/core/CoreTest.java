@@ -347,6 +347,15 @@ class CoreTest {
     }
 
     @Test
+    void dnsProviders() {
+        Settings own = new Settings(2080, false, "quad9", "google", settings.testUrl(), "warn");
+        String dns = Json.write(CoreConfig.build(state, own, Endpoint.create(), null, false, null).get("dns"));
+        assertTrue(dns.contains("{\"type\":\"https\",\"tag\":\"remote-dns\",\"server\":\"9.9.9.9\",\"tls\":{\"enabled\":true,"
+                + "\"server_name\":\"dns.quad9.net\"},\"detour\":\"select\"}"), dns);
+        assertTrue(dns.contains("{\"type\":\"udp\",\"tag\":\"direct-dns\",\"server\":\"8.8.8.8\"}"), dns);
+    }
+
+    @Test
     void noServers() {
         assertThrows(Failure.class, () -> CoreConfig.build(State.empty(), settings, Endpoint.create(), null, false, null));
     }
