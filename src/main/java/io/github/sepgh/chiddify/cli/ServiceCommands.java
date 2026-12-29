@@ -108,6 +108,10 @@ final class ServiceCommands {
         return 0;
     }
 
+    void namesProblem() {
+        actions.namesProblem().ifPresent(p -> out.note(out.paint(Out.WARNING, "Careful: ") + p + "."));
+    }
+
     private void on(boolean yes) {
         if (actions.running().filter(r -> r.tun()).isPresent() && actions.state().tun()) {
             out.line("TUN is on already.");
@@ -131,9 +135,17 @@ final class ServiceCommands {
                 return;
             }
             install();
+        } else if (actions.serviceOutdated()) {
+            out.line("The system service is from an older version of chiddify, and TUN needs the new one.");
+            if (!yes && !out.agrees("Renew it now?", in)) {
+                out.line("Nothing was changed.");
+                return;
+            }
+            install();
         }
         actions.tryTun();
         out.line(out.paint(Out.SUCCESS, "TUN is on.") + " The traffic of every program goes through chiddify now.");
+        namesProblem();
         if (!yes && !out.agrees("Does your network still work? Without an answer, TUN goes off again in " + ANSWER_SECONDS
                 + " seconds. Keep it?", in, ANSWER_SECONDS)) {
             out.line("");

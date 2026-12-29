@@ -294,6 +294,26 @@ public final class CoreService {
         return run(command.toArray(String[]::new));
     }
 
+    /**
+     * Whether programs look names up outside the tunnel. systemd-resolved asks the name servers of each network
+     * interface directly, unless the tunnel has one too. Without systemd-resolved, lookups go into the tunnel anyway.
+     */
+    public static boolean namesOutsideTunnel() {
+        if (run("systemctl", "is-active", "--quiet", "systemd-resolved.service").exitCode() != 0) {
+            return false;
+        }
+        // The core registers its name server a moment after its start.
+        for (int i = 0; i < 15; i++) {
+            Finished servers = run("resolvectl", "dns", CoreConfig.TUN);
+            // "Link 3 (chiddify0): 172.19.0.2"
+            if (servers.exitCode() != 0 || !servers.output().strip().endsWith(":")) {
+                return false;
+            }
+            sleep(200);
+        }
+        return true;
+    }
+
     private static Finished run(String... command) {
         try {
             Process process = new ProcessBuilder(command).redirectErrorStream(true)

@@ -72,6 +72,31 @@ check "turn it on" "TUN stays on" "$(chiddify tun on --yes 2>&1)"
 check "traffic of a program without a proxy" "exit=A" "$(direct)"
 check "the proxy still works" "exit=A" "$(proxied)"
 check "status" '"tun": true' "$(chiddify status --json)"
+if systemctl is-active --quiet systemd-resolved; then
+	# It asks the name servers of each interface around the tunnel, unless the tunnel has one.
+	check "the tunnel has a name server" "172.19.0.2" "$(resolvectl dns chiddify0)"
+	check "names go into the tunnel" "link: chiddify0" "$(resolvectl query --cache=no --legend=no www.debian.org 2>&1)"
+	check "nobody else may change name servers" "denied" "$(resolvectl --no-ask-password dns chiddify0 192.0.2.1 2>&1 || echo denied)"
+	check "it still has it" "172.19.0.2" "$(resolvectl dns chiddify0)"
+	echo "== the service of an older version"
+	sudo python3 - <<'PY'
+import pathlib, re
+rules = pathlib.Path("/etc/polkit-1/rules.d/50-chiddify.rules")
+text = rules.read_text()
+rules.write_text(re.sub(r"    // The core tells.*?\n    }\n", "", text, flags=re.S))
+assert "resolve1" not in rules.read_text()
+unit = pathlib.Path("/etc/systemd/system/chiddify.service")
+unit.write_text(re.sub(r"# Rule 2.*\n", "", unit.read_text()))
+PY
+	sudo systemctl daemon-reload
+	sleep 1
+	check "the problem is reported" "renew it with: chiddify service install" "$(chiddify restart 2>&1)"
+	check "the doctor sees it" "names are looked up outside the tunnel" "$(chiddify doctor 2>&1)"
+	chiddify tun off >/dev/null 2>&1
+	check "TUN renews the service" "TUN stays on" "$(chiddify tun on --yes 2>&1)"
+	check "and names go into the tunnel again" "172.19.0.2" "$(resolvectl dns chiddify0)"
+	check "nothing to report" "0" "$(chiddify restart 2>&1 | grep -c "outside the tunnel")"
+fi
 chiddify use B-ws >/dev/null
 check "another server" "exit=B" "$(direct)"
 # A site on the internet can fail for reasons of its own. Every failed try says why, so that a fault here is not hidden.

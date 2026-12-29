@@ -505,10 +505,16 @@ class AppTest {
     @Test
     void tunNeedsAnAnswer() {
         List<String> done = new ArrayList<>();
+        boolean[] outdated = {true};
         actions = new Actions(env) {
             @Override
             public CoreService service(boolean toStart) {
                 return new CoreService(null, paths(), "none", true);
+            }
+
+            @Override
+            public boolean serviceOutdated() {
+                return outdated[0];
             }
 
             @Override
@@ -530,6 +536,11 @@ class AppTest {
         };
         open();
         demo();
+        keys("T");
+        assertTrue(draw(80, 24).contains("Renew it now?"));
+        assertEquals(List.of(), done);
+        keys("Esc");
+        outdated[0] = false;
         keys("T");
         String screen = draw(80, 24);
         assertTrue(screen.contains("Does your network still work") && screen.contains("TUN   rule"), screen);

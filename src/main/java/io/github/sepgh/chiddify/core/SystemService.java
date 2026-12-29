@@ -81,7 +81,9 @@ public record SystemService(String user, Paths paths) {
         // The service counts as installed when this file is there, so it is written last.
         Map<Path, String> last = new LinkedHashMap<>();
         // SELinux lets a service read a home directory only when it was started by a program from /usr/bin. env is one.
+        // The second line tells this version's rule for polkit from older ones, because users cannot read that file everywhere.
         last.put(UNITS.resolve(UNIT), mark + """
+                # Rule 2: the tunnel may register its name server.
                 [Unit]
                 Description=chiddify connection of %s
                 After=network.target
@@ -139,8 +141,14 @@ public record SystemService(String user, Paths paths) {
                             && ["start", "stop", "restart", "reset-failed"].indexOf(action.lookup("verb")) >= 0) {
                         return polkit.Result.YES;
                     }
+                    // The core tells systemd-resolved to look names up through the tunnel. No other program may.
+                    if (["org.freedesktop.resolve1.set-dns-servers", "org.freedesktop.resolve1.set-domains",
+                            "org.freedesktop.resolve1.set-default-route"].indexOf(action.id) >= 0
+                            && subject.user == "%s" && subject.system_unit == "%s") {
+                        return polkit.Result.YES;
+                    }
                 });
-                """.formatted(user, UNIT, UNDO, UNDOING));
+                """.formatted(user, UNIT, UNDO, UNDOING, user, UNIT));
         files.putAll(last);
         return files;
     }

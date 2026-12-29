@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.1
+
+- **TUN: sites that did not open.** On systems with `systemd-resolved`, such as Fedora, programs still asked your
+  network's name server around the tunnel. Where that one gives false answers for some sites, they did not open in
+  Firefox and other programs. Names now go through the tunnel, as the documentation says.
+- If you installed the system service with an older version, it has to be renewed once: `chiddify tun on` offers it,
+  or run `chiddify service install`. It asks for your password.
+- `chiddify doctor` and `chiddify tun on` tell you when names are looked up outside the tunnel.
+
 ## 0.4.0
 
 - **Ready-made rule lists**: `block ads`, and `malware`, `phishing` and `miners`; `direct country de` for the

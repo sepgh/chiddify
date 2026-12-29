@@ -27,7 +27,9 @@ computer that you can only reach through the network does not stay cut off.
 - Your [mode and rules](interface.md#rules) work as before, for every program.
 - Your own network, such as your router, printers and containers, is reached directly. An SSH
   session from there keeps working.
-- Names are looked up through the server, except those of sites that your rules reach directly.
+- Names are looked up through the server, except those of sites that your rules reach directly. With
+  `systemd-resolved`, the core registers a name server for the tunnel; the rule for polkit allows that to this
+  service only.
 - **IPv6:** programs do not hear of IPv6 addresses, because most servers cannot reach them and programs
   would wait for that. Traffic to an IPv6 address goes through the server and not around it. When your
   server has IPv6, set `ipv6 = yes`.
