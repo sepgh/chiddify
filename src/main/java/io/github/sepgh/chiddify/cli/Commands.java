@@ -88,6 +88,7 @@ final class Commands {
                 }
                 yield code;
             }
+            case "system-proxy" -> systemProxy(new Arguments(command, rest, Set.of(), Set.of()));
             case "service" -> new ServiceCommands(env, actions, in, out).service(rest);
             case ServiceCommands.AS_ROOT -> new ServiceCommands(env, actions, in, out).asRoot(rest);
             case "background" -> background(new Arguments(command, rest, Set.of(), Set.of()));
@@ -109,6 +110,7 @@ final class Commands {
     /** What the timer in the user's systemd session runs every hour. */
     private int background(Arguments arguments) {
         arguments.none();
+        follow();
         Settings settings = actions.settings();
         if (settings.autoUpdate()) {
             // The profile remembers a problem, and the next hour tries again.
@@ -123,6 +125,37 @@ final class Commands {
             }
         }
         return 0;
+    }
+
+    private void follow() {
+        try {
+            actions.followConnection();
+        } catch (Failure e) {
+            out.note("System proxy: " + e.getMessage());
+        }
+    }
+
+    private int systemProxy(Arguments arguments) {
+        switch (arguments.one("on or off")) {
+            case "on" -> {
+                boolean connected = actions.systemProxyOn();
+                out.line(out.paint(Out.SUCCESS, "The system proxy is on.") + (connected
+                        ? " Programs that follow the desktop's proxy setting use chiddify now."
+                        : " The desktop's programs will use chiddify from the next connection on."));
+            }
+            case "off" -> {
+                actions.systemProxyOff();
+                out.line("The system proxy is off. The desktop has its own proxy setting back.");
+            }
+            // Not for people, so the help does not list it: systemd runs it at login.
+            case "follow" -> follow();
+            default -> throw arguments.usage("tell it on or off");
+        }
+        return 0;
+    }
+
+    private void systemProxyProblem() {
+        actions.systemProxyProblem().ifPresent(p -> out.note(out.paint(Out.WARNING, "Careful: ") + p + "."));
     }
 
     /** Loads the lists that rules wait for. A connection works without them. */
@@ -164,6 +197,10 @@ final class Commands {
             out.line("TUN is on: the traffic of every program goes through chiddify.");
             new ServiceCommands(env, actions, in, out).namesProblem();
         }
+        if (actions.state().systemProxy() && actions.systemProxyProblem().isEmpty()) {
+            out.line("The system proxy is on: programs that follow the desktop's proxy setting use chiddify.");
+        }
+        systemProxyProblem();
         lists(false);
         return 0;
     }
@@ -171,6 +208,7 @@ final class Commands {
     private int down(Arguments arguments) {
         arguments.none();
         out.line(actions.down() ? "Disconnected." : "Not connected.");
+        systemProxyProblem();
         return 0;
     }
 
@@ -178,6 +216,7 @@ final class Commands {
         arguments.none();
         out.line(out.paint(Out.SUCCESS, "Connected") + " through " + chosen(actions.restart()) + ".");
         new ServiceCommands(env, actions, in, out).namesProblem();
+        systemProxyProblem();
         lists(false);
         return 0;
     }
@@ -212,7 +251,7 @@ final class Commands {
             long uptime = Math.max(Instant.now().getEpochSecond() - core.since(), 0);
             if (arguments.has(JSON)) {
                 out.json(Json.object("connected", true, "mode", state.mode(), "selected", selectedName(state), "server",
-                        name, "tun", core.tun(), "proxy", "127.0.0.1:" + core.proxyPort(), "uptime_seconds",
+                        name, "tun", core.tun(), "system_proxy", state.systemProxy(), "proxy", "127.0.0.1:" + core.proxyPort(), "uptime_seconds",
                         uptime, "upload_bytes", totals.up(), "download_bytes", totals.down(), "upload_speed", speed.up(),
                         "download_speed", speed.down(), "connections", (long) totals.connections()));
                 return 0;
@@ -221,7 +260,8 @@ final class Commands {
             out.field("Server", (name == null ? "not chosen yet" : name) + (state.selected().equals(State.AUTO) ? " (automatic)" : ""));
             out.field("Mode", state.mode());
             out.field("TUN", core.tun() ? "on, for every program" : "off");
-            out.field("Proxy", "127.0.0.1:" + core.proxyPort() + " (HTTP and SOCKS5)");
+            out.field("Proxy", "127.0.0.1:" + core.proxyPort() + " (HTTP and SOCKS5)"
+                    + (state.systemProxy() ? ", also the system proxy" : ""));
             out.field("Speed", "down " + Units.bytes(speed.down()) + "/s, up " + Units.bytes(speed.up()) + "/s");
             out.field("Traffic", "down " + Units.bytes(totals.down()) + ", up " + Units.bytes(totals.up()));
             news();
@@ -679,6 +719,12 @@ final class Commands {
             List<String> others = Actions.otherTunnels();
             return (actions.state().tun() ? "on" : "off") + (others.isEmpty() ? "" : "; another program has a tunnel: "
                     + String.join(", ", others));
+        }));
+        checks.add(check("Proxy", () -> {
+            actions.systemProxyProblem().ifPresent(p -> {
+                throw new Failure(p);
+            });
+            return "the system proxy is " + (actions.state().systemProxy() ? "on" : "off");
         }));
         checks.add(check("Logout", () -> system || Files.exists(Path.of("/var/lib/systemd/linger",
                 env.getOrDefault("USER", System.getProperty("user.name")))) ? "the connection stays after logout"

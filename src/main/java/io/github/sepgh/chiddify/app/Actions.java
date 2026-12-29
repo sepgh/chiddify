@@ -8,6 +8,7 @@ import io.github.sepgh.chiddify.core.CoreBinary;
 import io.github.sepgh.chiddify.core.CoreConfig;
 import io.github.sepgh.chiddify.core.CoreService;
 import io.github.sepgh.chiddify.core.CoreService.Running;
+import io.github.sepgh.chiddify.core.SystemProxy;
 import io.github.sepgh.chiddify.core.SystemService;
 import io.github.sepgh.chiddify.core.Tester;
 import io.github.sepgh.chiddify.importer.CoreParser;
@@ -138,7 +139,12 @@ public class Actions {
         // The state is read behind the lock everywhere here: another chiddify may just be changing it.
         return Optional.ofNullable(service.exclusively(() -> {
             State state = state();
-            return service.running().isPresent() ? null : service.start(state, settings(), tun(service, state));
+            if (service.running().isPresent()) {
+                return null;
+            }
+            Running now = service.start(state, settings(), tun(service, state));
+            proxyOn(now);
+            return now;
         }));
     }
 
@@ -163,6 +169,8 @@ public class Actions {
                 // It would connect again.
                 service.endUndo();
             }
+            // First, so that programs do not ask a proxy that is gone.
+            proxyOff();
             service.stop();
             return exists;
         });
@@ -175,8 +183,13 @@ public class Actions {
             State state = state();
             Settings settings = settings();
             boolean tun = tun(service, state);
-            service.stop();
-            service.start(state, settings, tun);
+            try {
+                service.stop();
+                proxyOn(service.start(state, settings, tun));
+            } catch (Failure e) {
+                proxyOff();
+                throw e;
+            }
             return state;
         });
     }
@@ -234,12 +247,18 @@ public class Actions {
             try {
                 service.stop();
                 Running now = service.start(state, settings, true);
+                proxyOn(now);
                 // The time to answer starts here.
                 service.startUndo();
                 return now;
             } catch (Failure e) {
-                if (connected) {
-                    service.start(state, settings, false);
+                try {
+                    if (connected) {
+                        service.start(state, settings, false);
+                    }
+                } catch (Failure again) {
+                    proxyOff();
+                    throw again;
                 }
                 service.stopUndo();
                 throw e;
@@ -274,8 +293,13 @@ public class Actions {
             if (service.system()) {
                 if (connected && mayHaveTun(service)) {
                     // The network comes first. A mistake in the settings only shows after that.
-                    service.stop();
-                    service(true).start(state, settings(), false);
+                    try {
+                        service.stop();
+                        proxyOn(service(true).start(state, settings(), false));
+                    } catch (Failure e) {
+                        proxyOff();
+                        throw e;
+                    }
                 }
                 // Last: until here, the system turns TUN off when this program cannot.
                 service.stopUndo();
@@ -305,6 +329,99 @@ public class Actions {
             }).map(p -> p.getFileName().toString()).sorted().toList();
         } catch (IOException e) {
             return List.of();
+        }
+    }
+
+    // The system proxy
+
+    private SystemProxy systemProxy() {
+        return new SystemProxy(env, paths);
+    }
+
+    /**
+     * Sends the programs of the desktop to the proxy, now and in later connections. TUN does not change.
+     *
+     * @return whether there is a connection. Without one, the desktop's setting stays as it is.
+     */
+    public boolean systemProxyOn() {
+        CoreService service = service(false);
+        return service.exclusively(() -> {
+            SystemProxy proxy = systemProxy();
+            Optional<Running> running = service.running();
+            if (running.isPresent()) {
+                proxy.on(running.get().proxyPort(), settings().bypassLan());
+            } else if (!proxy.available()) {
+                // This says what is missing.
+                proxy.on(settings().port(), true);
+            }
+            store.update(s -> s.withSystemProxy(true));
+            return running.isPresent();
+        });
+    }
+
+    /** Gives the desktop its own proxy setting back. The connection goes on. */
+    public void systemProxyOff() {
+        service(false).exclusively(() -> {
+            store.update(s -> s.withSystemProxy(false));
+            systemProxy().off();
+            return null;
+        });
+    }
+
+    /**
+     * Brings the desktop's setting in line with the connection, for a login and for the timer: after a power cut it
+     * still names a proxy that is gone, and a connection from the start of the computer came before the desktop.
+     */
+    public void followConnection() {
+        CoreService service = service(false);
+        if (!state().systemProxy() && !systemProxy().set()) {
+            return;
+        }
+        service.exclusively(() -> {
+            // The core may be in a restart after a crash, and comes back then.
+            boolean wanted = state().systemProxy() && service.exists();
+            if (!wanted) {
+                systemProxy().off();
+            } else if (!systemProxy().set()) {
+                // When it is set and different now, somebody else changed it. That stays.
+                service.running().ifPresent(r -> systemProxy().on(r.proxyPort(), settings().bypassLan()));
+            }
+            return null;
+        });
+    }
+
+    /** What is wrong with the desktop's proxy setting. */
+    public Optional<String> systemProxyProblem() {
+        boolean wanted = state().systemProxy();
+        SystemProxy proxy = systemProxy();
+        if (!wanted && !proxy.set()) {
+            return Optional.empty();
+        }
+        Optional<Running> running = runningIfKnown();
+        if (wanted && running.isPresent()) {
+            return proxy.uses(running.get().proxyPort()) ? Optional.empty() : Optional.of("the system proxy is on, and the desktop"
+                    + " does not use it; run this in a terminal on the desktop: chiddify system-proxy on");
+        }
+        return proxy.set() ? Optional.of("the desktop still sends its programs to chiddify's proxy, which is off; run this in a"
+                + " terminal on the desktop: chiddify system-proxy off") : Optional.empty();
+    }
+
+    /** A connection is worth more than the desktop's setting, so {@link #systemProxyProblem} tells about a failure. */
+    private void proxyOn(Running running) {
+        if (state().systemProxy()) {
+            try {
+                systemProxy().on(running.proxyPort(), settings().bypassLan());
+            } catch (Failure e) {
+                // See above.
+            }
+        }
+    }
+
+    private void proxyOff() {
+        try {
+            systemProxy().off();
+        } catch (Failure e) {
+            // See above.
         }
     }
 

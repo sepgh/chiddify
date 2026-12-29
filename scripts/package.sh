@@ -26,7 +26,10 @@ sed "s/@CORE@/$core/g" packaging/copyright >"$root/usr/share/doc/chiddify/copyri
 install -D -m 644 -t "$root/usr/lib/systemd/user" packaging/chiddify-background.{service,timer}
 mkdir "$root/usr/lib/systemd/user/timers.target.wants"
 ln -s ../chiddify-background.timer "$root/usr/lib/systemd/user/timers.target.wants/"
-for page in first-connection links-and-subscriptions commands; do
+install -m 644 packaging/chiddify-session.service "$root/usr/lib/systemd/user/"
+mkdir "$root/usr/lib/systemd/user/default.target.wants"
+ln -s ../chiddify-session.service "$root/usr/lib/systemd/user/default.target.wants/"
+for page in first-connection links-and-subscriptions commands system-proxy; do
 	install -m 644 "docs/$page.md" "$root/usr/share/doc/chiddify/"
 done
 find "$root" -type d -exec chmod 755 {} +

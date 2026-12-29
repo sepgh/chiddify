@@ -39,6 +39,17 @@ refused() {
 	[[ $(installed) == "$old" ]] || fail "$name: $(installed) is installed"
 	echo "ok    $name"
 }
+# tamper FILE: change one byte. A fixed new value would change nothing when the byte has it already.
+tamper() {
+	python3 -I - "$1" <<'PY'
+import sys
+with open(sys.argv[1], "r+b") as file:
+    file.seek(5_000_000)
+    old = file.read(1)
+    file.seek(5_000_000)
+    file.write(bytes([old[0] ^ 255]))
+PY
+}
 
 port=19099
 old=$(package_version "$given")
@@ -116,7 +127,7 @@ sed -i 's/Notes/Other/' "$latest/release.json"
 refused "a changed description" 1 "not signed by chiddify's owner" chiddify update --yes
 cp "$work/good.json" "$latest/release.json"
 cp "$package" "$work/good.package"
-printf x | dd of="$package" bs=1 seek=5000000 conv=notrunc status=none
+tamper "$package"
 refused "a changed package" 1 "not the one that was signed" chiddify update --yes
 cp "$work/good.package" "$package"
 
@@ -128,7 +139,7 @@ refused "sudo says no" 4 "sudo did not allow it" env PATH="$work/bin:$PATH" chid
 # What the root part gets may have been changed after the first check.
 mkdir "$work/swapped"
 cp "$work/cache/chiddify/update/"* "$work/swapped/"
-printf x | dd of="$work/swapped/$(package_name "$new")" bs=1 seek=5000000 conv=notrunc status=none
+tamper "$work/swapped/$(package_name "$new")"
 refused "a package swapped before the root part" 5 "not the one that was signed" \
 	sudo /usr/bin/chiddify update-as-root install "$work/swapped" "$new"
 refused "the root part without root" 2 "this is a part of" chiddify update-as-root install "$work/swapped" "$new"

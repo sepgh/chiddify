@@ -15,6 +15,7 @@
 | `test`, `test NAME`, `test --all` | measure servers, fastest first |
 | `sub list`, `update`, `remove`, `enable`, `disable` | manage profiles |
 | `tun on`, `tun off` | send the traffic of every program through chiddify; see [TUN](tun.md) |
+| `system-proxy on`, `system-proxy off` | let the desktop's programs use the proxy, with TUN or without; see [The system proxy](system-proxy.md) |
 | `service install`, `uninstall`, `status` | connect as a system service, also at boot; see [TUN](tun.md#the-system-service) |
 | `env` | proxy variables for the shell |
 | `logs`, `logs -f` | the core's log; `-f` follows it |

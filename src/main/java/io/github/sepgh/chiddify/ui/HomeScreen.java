@@ -31,6 +31,8 @@ final class HomeScreen implements Screen {
                         app::toggleConnection),
                 new Action("m", "mode", "Next mode: rule, global, direct", app::nextMode),
                 new Action("T", "TUN", "Turn TUN on or off: the traffic of every program", app::toggleTun),
+                new Action("P", "proxy", "Turn the system proxy on or off: programs that follow the desktop's setting",
+                        app::toggleSystemProxy),
                 new Action("t", "test", "Test the server in use", this::test),
                 new Action("a", "add", "Add a link, subscription or file", () -> app.askForLink("")),
                 new Action("Esc", "", "End the test", app::endTest));
@@ -82,11 +84,13 @@ final class HomeScreen implements Screen {
             field(canvas, right, other++, width, "Uptime", Units.duration(now - running.since()));
             field(canvas, right, other++, width, "Traffic", "↓ " + Units.bytes(app.totals().down()) + "  ↑ "
                     + Units.bytes(app.totals().up()));
-            field(canvas, right, other++, width, "Proxy", "127.0.0.1:" + running.proxyPort() + " (HTTP, SOCKS5)"
-                    + (running.tun() ? " and TUN" : ""));
+            field(canvas, right, other++, width, "Proxy", "127.0.0.1:" + running.proxyPort() + " (HTTP, SOCKS5)");
         } else {
             field(canvas, right, other++, width, "Proxy", "off");
         }
+        boolean tun = app.running().map(r -> r.tun()).orElse(app.state().tun());
+        field(canvas, right, other++, width, "System", "TUN " + (tun ? "on" : "off") + ", proxy "
+                + (app.state().systemProxy() ? "on" : "off"));
         if (app.news().isPresent()) {
             field(canvas, right, other++, width, "News", "chiddify " + app.news().get() + " is out: 7, then u");
         }

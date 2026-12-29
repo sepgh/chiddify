@@ -12,8 +12,8 @@ part of the package: each version of chiddify comes with the core it was tested 
 chiddify is an independent project and is not made by or affiliated with the
 Hiddify team.
 
-**Status: early development.** The interface and the commands work, as a proxy
-and in TUN mode.
+**Status: early development.** The interface and the commands work, as a proxy,
+as the system proxy and in TUN mode.
 
 ![A tour: adding a subscription, connecting, and every screen](docs/screenshots/tour.gif)
 
@@ -58,6 +58,7 @@ chiddify in cui-linux, with demo servers. It uses the colours of your terminal.
 - [First connection](docs/first-connection.md)
 - [The interface](docs/interface.md), with your own rules
 - [TUN and the system service](docs/tun.md)
+- [The system proxy](docs/system-proxy.md)
 - [Links and subscriptions](docs/links-and-subscriptions.md)
 - [Commands and settings](docs/commands.md)
 - [Building and testing](docs/building.md), [releasing](docs/releasing.md)
