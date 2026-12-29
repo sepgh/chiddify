@@ -48,5 +48,7 @@ fi
 /usr/bin/chiddify
 /usr/lib/chiddify
 /usr/lib/systemd/user/chiddify-background.*
+/usr/lib/systemd/user/chiddify-session.service
+/usr/lib/systemd/user/default.target.wants/chiddify-session.service
 /usr/lib/systemd/user/timers.target.wants/chiddify-background.timer
 %doc /usr/share/doc/chiddify

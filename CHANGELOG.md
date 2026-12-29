@@ -1,5 +1,13 @@
 # Changes
 
+## 0.6.0
+
+- **System proxy**: `P` on the Home screen, or `chiddify system-proxy on`, points the desktop's proxy setting to chiddify, for
+  browsers and other programs that follow it. `off` puts back what was there before. It is separate from TUN: both can
+  be on, both off, or only one of them. It works with the settings of GNOME and KDE, and needs no password.
+- The old setting also comes back while there is no connection, so programs do not ask a proxy that is gone.
+- Before `chiddify update --rollback` to an older version, run `chiddify system-proxy off`.
+
 ## 0.5.0
 
 - **Choose a DNS provider** in the settings: Cloudflare, Google, Quad9, AdGuard or OpenDNS, or type an address as

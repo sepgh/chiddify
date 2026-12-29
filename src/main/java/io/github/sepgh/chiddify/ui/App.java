@@ -380,7 +380,7 @@ final class App {
                     // The core reads them at once, so nobody has to wait for them.
                     jobs.post(this::loadLists);
                 }
-                Optional<String> names = kind.equals(CONNECTION) ? actions.namesProblem() : Optional.empty();
+                Optional<String> names = kind.equals(CONNECTION) ? actions.namesProblem().or(actions::systemProxyProblem) : Optional.empty();
                 result = () -> {
                     if (names.isPresent()) {
                         say("Careful: " + names.get(), look.warning(), NOTICE_TIME);
@@ -523,6 +523,17 @@ final class App {
                 return null;
             });
         }
+    }
+
+    void toggleSystemProxy() {
+        boolean on = !state.systemProxy();
+        work(CONNECTION, on ? "Turning the system proxy on" : "Turning the system proxy off", () -> {
+            if (!on) {
+                actions.systemProxyOff();
+                return "The system proxy is off";
+            }
+            return "The system proxy is on" + (actions.systemProxyOn() ? "" : ", from the next connection");
+        });
     }
 
     /** The user is back from a command that had the whole terminal. */

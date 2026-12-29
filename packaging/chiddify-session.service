@@ -1,0 +1,7 @@
+[Unit]
+Description=Bring the desktop's proxy setting in line with chiddify's connection
+ConditionPathExists=%S/chiddify/state.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chiddify system-proxy follow

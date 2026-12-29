@@ -2,7 +2,8 @@
 
 Without TUN, chiddify is a proxy: only programs that you point to `127.0.0.1:2080` use it. With
 TUN, the traffic of every program on the computer goes through chiddify, and nothing needs to be
-set up in the programs.
+set up in the programs. For programs that follow the desktop's proxy setting, the [system proxy](system-proxy.md) is
+enough. Both can be on at the same time.
 
 ## Turn it on
 

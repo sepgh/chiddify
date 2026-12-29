@@ -194,6 +194,66 @@ import json, pathlib
 state = json.loads((pathlib.Path.home() / ".local/state/chiddify/state.json").read_text())
 print("yes" if all(p["checked"] > 1 for p in state["profiles"]) else "no")')"
 
+echo "== the system proxy"
+rm "$HOME/.config/chiddify/settings.conf"
+gnome() { gsettings get "org.gnome.system.proxy$1" "$2"; }
+kde() { kreadconfig6 --file kioslaverc --group "Proxy Settings" --key "$1"; }
+desktop() { echo "$(gnome "" mode) $(gnome .socks host):$(gnome .socks port) $(gnome .https port) KDE $(kde ProxyType) $(kde socksProxy)"; }
+# like_a_browser: what a program gets that follows the desktop's setting, and nothing else.
+like_a_browser() {
+	local through=(--noproxy '*')
+	[[ $(gnome "" mode) != "'manual'" ]] || through=(--proxy "http://$(gnome .http host | tr -d "'"):$(gnome .http port)")
+	curl "${through[@]}" --silent --max-time 5 http://203.0.113.7/ || echo "no answer"
+}
+on="'manual' '127.0.0.1':2080 2080 KDE 1 socks://127.0.0.1 2080"
+chiddify restart >/dev/null
+gsettings set org.gnome.system.proxy.socks host old.test
+kwriteconfig6 --file kioslaverc --group "Proxy Settings" --key socksProxy "socks://old.test 1080"
+gsettings set org.gnome.system.proxy.socks port 1080
+before=$(desktop)
+check "both off" "no answer no answer" "$(like_a_browser) $(direct 3)"
+check "only the system proxy" "The system proxy is on" "$(chiddify system-proxy on 2>&1)"
+check "the desktop's setting" "$on" "$(desktop)"
+check "only programs that follow it" "exit=B no answer" "$(like_a_browser) $(direct 3)"
+check "both on" "TUN stays on" "$(chiddify tun on --yes 2>&1)"
+check "every program" "exit=B exit=B" "$(like_a_browser) $(direct)"
+check "status of both" '"tun": true "system_proxy": true' "$(chiddify status --json | grep -E '"(tun|system_proxy)"' | tr -d ',\n' | tr -s ' ')"
+check "only TUN" "The system proxy is off" "$(chiddify system-proxy off 2>&1)"
+check "the old setting is back" "$before" "$(desktop)"
+check "TUN goes on" "exit=B" "$(direct)"
+chiddify system-proxy on >/dev/null
+check "TUN off again" "TUN is off" "$(chiddify tun off)"
+check "the system proxy goes on" "exit=B no answer" "$(like_a_browser) $(direct 3)"
+check "doctor" "the system proxy is on" "$(chiddify doctor)"
+chiddify down >/dev/null
+check "nothing points to a proxy that is off" "$before" "$(desktop)"
+chiddify up >/dev/null
+check "it comes back with the connection" "$on" "$(desktop)"
+echo "port = 2090" >"$HOME/.config/chiddify/settings.conf"
+chiddify restart >/dev/null
+check "another port" "'127.0.0.1':2090 2090" "$(desktop)"
+rm "$HOME/.config/chiddify/settings.conf"
+chiddify restart >/dev/null
+# As after a power cut: the setting is there, and the connection is not.
+sudo systemctl stop chiddify.service
+check "a dead proxy is reported" "still sends its programs" "$(chiddify doctor 2>&1)"
+systemctl --user start chiddify-session.service
+check "the next login puts it back" "$before" "$(desktop)"
+# This session is older than the package.
+systemctl --user daemon-reload
+check "that belongs to every login" "chiddify-session.service" "$(systemctl --user list-dependencies --plain default.target)"
+# The boot connects before anybody logs in, without the desktop's session.
+echo "at_boot = yes" >"$HOME/.config/chiddify/settings.conf"
+sudo systemctl start chiddify-boot.service
+systemctl --user start chiddify-session.service
+check "with a connection from the boot" "$on" "$(desktop)"
+gsettings set org.gnome.system.proxy.http port 9999
+check "somebody else's change is reported" "the desktop does not use it" "$(chiddify doctor 2>&1)"
+chiddify system-proxy off >/dev/null
+check "and it stays" "9999" "$(gnome .http port)"
+gsettings reset-recursively org.gnome.system.proxy
+for part in http https socks; do gsettings reset-recursively "org.gnome.system.proxy.$part"; done
+
 echo "== remove"
 chiddify tun on --yes >/dev/null 2>&1
 check "uninstall the service" "The system service is gone" "$(chiddify service uninstall 2>&1)"

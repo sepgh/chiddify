@@ -18,6 +18,7 @@ of its name. The mouse works too. The terminal must have at least 60 columns and
 
 1. **Home**: the connection, the data that your subscription has left, and the speed of the last minutes.
    `Space` connects and disconnects, `m` changes the [mode](commands.md), `t` tests the server.
+   `T` turns [TUN](tun.md) on or off, and `P` the [system proxy](system-proxy.md).
 2. **Servers**: Enter uses a server, and connects when there is no connection. `t` tests one, `T` all in
    the list. `/` searches, `s` sorts, `f` puts a star on a server to keep it on top, `p` shows one profile.
    `y` copies the link of a server, `Q` shows it as a QR code, `e` changes it in your editor.

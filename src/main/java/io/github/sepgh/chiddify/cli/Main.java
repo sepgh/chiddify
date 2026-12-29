@@ -25,6 +25,7 @@ public final class Main {
               use NAME|auto          choose a server, also while connected
               mode rule|global|direct
               tun on [--yes] | off   send the traffic of every program through chiddify, or not
+              system-proxy on | off  let the desktop's programs use the proxy, with TUN or without
               env                    print proxy variables: eval "$(chiddify env)"
 
             Servers

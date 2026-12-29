@@ -45,6 +45,11 @@ public record Paths(Path config, Path state, Path cache, Path runtime) {
         return state.resolve("news.json");
     }
 
+    /** The desktop's proxy setting from before chiddify changed it. There while it is changed. */
+    public Path systemProxyFile() {
+        return state.resolve("system-proxy.json");
+    }
+
     public Path lockFile() {
         return state.resolve("lock");
     }

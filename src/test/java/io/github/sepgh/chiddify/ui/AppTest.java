@@ -615,7 +615,7 @@ class AppTest {
                     List.of(), null, null, null, now, now - c[1] * 3600 - 5, c[2] == 0 ? null : "no answer"));
         }
         assertEquals(List.of("p1", "p3", "p5"),
-                Actions.subscriptions(new State(due, State.AUTO, "rule", false), true).stream().map(Profile::id).toList());
+                Actions.subscriptions(new State(due, State.AUTO, "rule", false, false), true).stream().map(Profile::id).toList());
     }
 
     @Test
@@ -698,5 +698,40 @@ class AppTest {
         assertTrue(draw(80, 24).contains("This computer's"));
         keys("Down", "Enter");
         assertEquals("cloudflare", app.actions().settings().directDns());
+    }
+
+    @Test
+    void theSystemProxyAndTunAreSeparate() {
+        demo();
+        List<String> calls = new ArrayList<>();
+        actions = new Actions(env) {
+            @Override
+            public boolean systemProxyOn() {
+                calls.add("on");
+                store.update(s -> s.withSystemProxy(true));
+                return false;
+            }
+        };
+        open();
+        assertTrue(draw(100, 30).contains("TUN off, proxy off"), draw(100, 30));
+        keys("P");
+        assertEquals(List.of("on"), calls);
+        assertTrue(draw(100, 30).contains("TUN off, proxy on"));
+        assertTrue(draw(100, 30).contains("from the next connection"));
+        store.update(s -> s.withTun(true));
+        app.reload();
+        assertTrue(draw(100, 30).contains("TUN on, proxy on"));
+        keys("P");
+        assertTrue(draw(100, 30).contains("TUN on, proxy off"));
+        assertTrue(store.read().tun());
+        assertFalse(store.read().systemProxy());
+    }
+
+    @Test
+    void theSystemProxyNeedsADesktop() {
+        demo();
+        keys("P");
+        assertTrue(draw(100, 30).contains("this system has no proxy setting"), draw(100, 30));
+        assertFalse(store.read().systemProxy());
     }
 }
