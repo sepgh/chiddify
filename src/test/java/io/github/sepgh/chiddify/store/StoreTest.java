@@ -94,7 +94,7 @@ class StoreTest {
         assertEquals(3000, s.port());
         assertTrue(s.allowLan());
         assertEquals("https://a.test/x?y=z", s.testUrl());
-        for (String bad : List.of("port = 80", "prot = 3000", "port", "allow_lan = maybe", "remote_dns = x", "test_url = file:///x", "test_url = http://a.test/")) {
+        for (String bad : List.of("port = 80", "prot = 3000", "port", "allow_lan = maybe", "remote_dns = x", "remote_dns = system", "direct_dns = Quad", "test_url = file:///x", "test_url = http://a.test/")) {
             SafeFiles.write(paths.settingsFile(), "\n" + bad + "\n");
             Failure failure = assertThrows(Failure.class, () -> Settings.read(paths.settingsFile()), bad);
             assertTrue(failure.getMessage().contains("line 2"), failure.getMessage());

@@ -1,5 +1,12 @@
 # Changes
 
+## 0.5.0
+
+- **Choose a DNS provider** in the settings: Cloudflare, Google, Quad9, AdGuard or OpenDNS, or type an address as
+  before. In the settings file: `remote_dns = quad9`. Lookups through the server are then encrypted up to the provider.
+- Before `chiddify update --rollback` to an older version, put addresses instead of names into `remote_dns` and
+  `direct_dns`.
+
 ## 0.4.1
 
 - **TUN: sites that did not open.** On systems with `systemd-resolved`, such as Fedora, programs still asked your

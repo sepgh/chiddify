@@ -37,6 +37,16 @@ computer that you can only reach through the network does not stay cut off.
 - **After a crash** of the core, systemd starts it again after a second. In that second, traffic goes out
   directly, and also whenever you disconnect: chiddify does not block it.
 
+## Logging in to this computer with SSH
+
+Others can still connect to a computer that runs chiddify with TUN, for example with SSH. Answers to connections from
+outside leave the way they came, and not through the tunnel. Open sessions go on when TUN is turned on or off.
+
+- Connect to the computer's own address. The address of your proxy server does not lead to it.
+- From the internet, the computer needs a public address, or a router that forwards the port, as without chiddify.
+- On a computer that you only reach through the network, turn TUN on without `--yes`: when your session breaks, TUN
+  goes off again by itself.
+
 ## Another VPN
 
 Two programs that both take all traffic get in each other's way. chiddify warns you when it sees another

@@ -2,6 +2,7 @@ package io.github.sepgh.chiddify.ui;
 
 import dev.tamboui.layout.Rect;
 import io.github.sepgh.chiddify.Version;
+import io.github.sepgh.chiddify.store.Dns;
 import io.github.sepgh.chiddify.store.Settings;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,8 +25,8 @@ final class SettingsScreen implements Screen {
             new Entry("check_updates", "Look for new versions", "Once a day. chiddify only tells you; it never installs by itself"),
             new Entry("fragment", "Split TLS starts", "For networks that cut connections: records, or packets when that is not enough"),
             new Entry("plain_icons", "Plain icons", "Only letters and signs that every font has"),
-            new Entry("remote_dns", "DNS through the server", "The address of a DNS server for sites that go through the server"),
-            new Entry("direct_dns", "DNS for direct traffic", "An address, or system for the one of this computer"),
+            new Entry("remote_dns", "DNS through the server", "Who looks up the names of sites that go through the server"),
+            new Entry("direct_dns", "DNS for direct traffic", "Who looks up all other names, and those of your servers"),
             new Entry("test_url", "Test address", "Delay tests open this page through each server. It must be https"),
             new Entry("log_level", "Log level", "debug writes the most, error the least"));
 
@@ -69,9 +70,32 @@ final class SettingsScreen implements Screen {
             set(entry, Settings.LEVELS.get((Settings.LEVELS.indexOf(value) + 1) % Settings.LEVELS.size()));
         } else if (entry.name().equals("fragment")) {
             set(entry, Settings.FRAGMENTS.get((Settings.FRAGMENTS.indexOf(value) + 1) % Settings.FRAGMENTS.size()));
+        } else if (entry.name().endsWith("_dns")) {
+            chooseDns(entry, value);
         } else {
-            app.open(new Prompt(app, entry.title(), entry.help(), value, text -> set(entry, text.strip())));
+            type(entry, entry.help(), value);
         }
+    }
+
+    private void type(Entry entry, String help, String value) {
+        app.open(new Prompt(app, entry.title(), help, value, text -> set(entry, text.strip())));
+    }
+
+    private void chooseDns(Entry entry, String value) {
+        List<Choice.Option> options = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        if (entry.name().equals("direct_dns")) {
+            values.add("system");
+            options.add(new Choice.Option("This computer's", "what your network says", () -> set(entry, "system")));
+        }
+        for (Dns dns : Dns.ALL) {
+            values.add(dns.id());
+            options.add(new Choice.Option(dns.title(), dns.address() + ", " + dns.about(), () -> set(entry, dns.id())));
+        }
+        boolean own = !values.contains(value);
+        options.add(new Choice.Option("Another address", own ? "now " + value : "type it",
+                () -> type(entry, "The IP address of a DNS server", own ? value : "")));
+        app.open(new Choice(app, entry.title(), options, own ? options.size() - 1 : values.indexOf(value)));
     }
 
     private void set(Entry entry, String value) {
